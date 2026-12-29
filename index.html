@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>BREAKWATER — North Atlantic Command</title>
+    <link rel="stylesheet" href="interface.css" />
+    <link rel="stylesheet" href="squad.css" />
+    <link rel="stylesheet" href="operations.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="grade"></div>
+    <section id="menu">
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 72 44" fill="currentColor">
+            <path
+              d="M0 5h27l-4 6H6zm10 10h11l-4 6h-1zM72 5H45l4 6h17zM62 15H51l4 6h1zM36 0l19 29-19 13-19-13zm0 12L26 28l10 7 10-7zM36 20l5 8-5 3-5-3z"
+              fill-rule="evenodd"
+            /></svg
+          >NORTH ATLANTIC COMMAND
+        </div>
+        <div class="options">
+          <button id="online">
+            <svg viewBox="0 0 26 20"><path d="M1 16 7 4l6 12-6-3zM14 9l4-7 6 12-6-3-2 1" /></svg>Co-op
+          </button>
+          <button id="sound">Audio on</button
+          ><select id="quality" aria-label="Graphics">
+            <option value="auto">Graphics • Auto</option>
+            <option value=".55">Graphics • Low</option>
+            <option value=".8">Graphics • Mid</option>
+            <option value="1">Graphics • High</option>
+          </select>
+          <button id="expand" aria-label="Toggle full screen" title="Full screen">
+            <svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" /></svg>
+          </button>
+        </div>
+      </header>
+      <main>
+        <div id="status"></div>
+        <h1>BREAKWATER</h1>
+        <div id="storyPanel" hidden>
+          <div id="handoff" hidden></div>
+          <div id="storyLine"></div>
+          <div id="storyMeta"></div>
+          <div id="storyTitle"></div>
+          <div id="storyCarry"></div>
+        </div>
+        <div class="subhead">Campaign <span id="completed"></span></div>
+        <nav id="theaters" aria-label="Choose a role">
+          <button data-role="ground">
+            <svg viewBox="0 0 38 28"><path d="M3 22l6-10 6 6L23 5l12 17H3zM19 12l4 3 4-3" /></svg>Ground
+          </button>
+          <button data-role="sea">
+            <svg viewBox="0 0 38 28">
+              <path d="M2 16q4-4 10-4h21l3 4-4 4H10q-5 0-8-4zM13 12V7h7v5m-4-5V3h4M5 24h28" /></svg
+            >Navy
+          </button>
+          <button data-role="air">
+            <svg viewBox="0 0 38 28">
+              <path d="M17 10 4 17v3l13-3-1 5-4 2 7-1 7 1-4-2-1-5 13 3v-3L21 10l-2-8z" /></svg
+            >Air
+          </button>
+        </nav>
+        <div id="fieldChapters"></div>
+        <div id="tabs">
+          <button>
+            <svg viewBox="0 0 32 32">
+              <circle cx="16" cy="16" r="10" />
+              <path d="M16 1v9m0 12v9M1 16h9m12 0h9m-16 0h2" /></svg
+            ><span>01</span> Silent Meridian <small>Intercept</small>
+          </button>
+          <button>
+            <svg viewBox="0 0 32 32">
+              <path d="M16 2 28 7v9q-2 8-12 14Q6 24 4 16V7zM9 16l7-5 7 5m-14 5 7-5 7 5" /></svg
+            ><span>02</span> Narrow Passage <small>Escort</small>
+          </button>
+          <button>
+            <svg viewBox="0 0 32 32">
+              <path d="M2 16 16 2l14 14-14 14zM10 16h12m-6-6v12" stroke-width="2.4" /></svg
+            ><span>03</span> Last Light <small>Rescue</small>
+          </button>
+          <button>
+            <svg viewBox="0 0 32 32">
+              <path d="M3 9 16 2l13 7v14l-13 7-13-7zM3 9l13 7 13-7M16 16v14M10 5l13 7v6" />
+            </svg>
+            <span>04</span> Cold Chain <small>Airlift</small>
+          </button>
+          <button>
+            <svg viewBox="0 0 32 32"><path d="M2 13 16 4l14 9M2 20l14-9 14 9M2 27l14-9 14 9" /></svg>
+            <span>05</span> Black Tide <small>Survival</small>
+          </button>
+        </div>
+        <h2 id="title"></h2>
+        <p id="brief"></p>
+        <div id="levelRow">
+          <label for="level">Difficulty</label
+          ><select id="level">
+            <option value="0">Recruit</option>
+            <option value="1" selected>Regular</option>
+            <option value="2">Veteran</option>
+          </select>
+        </div>
+        <button id="launch">Deploy</button>
+        <button id="waitHere" hidden>Stay at briefing</button>
+        <button id="nextOp" hidden></button>
+        <button id="quitOp" hidden>End mission &nbsp; / &nbsp; Return to briefing</button>
+      </main>
+      <aside>
+        <div class="locator"><i></i> VIK SOUND &nbsp; / &nbsp; SECTOR 07</div>
+        <div>64° 08′ N &nbsp; 21° 56′ W &nbsp; · &nbsp; 06:40 Z</div>
+      </aside>
+      <footer>
+        <button id="help"><kbd>H</kbd> Controls</button
+        ><button id="inspect"><kbd>V</kbd> Unit viewer</button
+        ><button id="storySwitch">Single missions</button
+        ><span id="browseHint"><kbd>↑</kbd> <kbd>↓</kbd> Select mission</span><span id="record"></span>
+      </footer>
+    </section>
+    <div id="storyRadio" hidden><strong></strong><span></span></div>
+    <section id="fieldHud" hidden>
+      <div id="fieldLayer"></div>
+      <div id="fieldHit"></div>
+      <div id="fieldTask"><label id="opName"></label><strong id="opObjective"></strong></div>
+      <div id="condition">
+        <span id="opTime"></span><span id="opHP"></span>
+        <div class="track"><div id="opBar"></div></div>
+      </div>
+      <div id="opTip"></div>
+      <div id="opExtra"></div>
+      <div id="fieldKit"><span id="opWeapon"></span><strong id="opAmmo"></strong></div>
+    </section>
+    <section id="viewer" hidden>
+      <header>
+        <span id="unitIndex"></span><button id="returnFlight">Esc &nbsp; / &nbsp; Back</button>
+      </header>
+      <main>
+        <div class="subhead" id="unitRole"></div>
+        <h2 id="unitTitle"></h2>
+        <p id="unitInfo"></p>
+      </main>
+      <footer>
+        <button id="prevUnit">← &nbsp; Previous</button><button id="nextUnit">Next &nbsp; →</button>
+      </footer>
+    </section>
+    <section id="hud" hidden>
+      <div id="stores"></div>
+      <div id="transfer" hidden><div></div></div>
+      <div id="dispatch" hidden>
+        <div class="subhead">Dispatch <strong>M &nbsp; close</strong></div>
+        <canvas id="chart" width="560" height="480"></canvas>
+        <div id="manifest"></div>
+        <div id="traffic"></div>
+      </div>
+      <div id="canopy" hidden>
+        <svg class="frame" viewBox="0 0 1400 800" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="dash" x2="0" y2="1">
+              <stop stop-color="#485259" />
+              <stop offset=".055" stop-color="#1a232b" />
+              <stop offset=".18" stop-color="#080f16" />
+              <stop offset="1" stop-color="#151d21" />
+            </linearGradient>
+            <linearGradient id="rim">
+              <stop stop-color="#59616a" />
+              <stop offset=".02" stop-color="#232b32" />
+              <stop offset=".55" stop-color="#080d12" />
+              <stop offset=".95" stop-color="#1f2b31" />
+              <stop offset="1" stop-color="#727f85" />
+            </linearGradient>
+            <g id="pillar">
+              <path
+                d="M-10 790L35 244Q49 181 336 -12H228Q-40 138-50 230Z"
+                fill="url(#rim)"
+                stroke="#091017"
+                stroke-width="5"
+              />
+              <path
+                d="M0 620L28 237Q56 171 309 -7"
+                stroke="#899394"
+                opacity=".55"
+                stroke-width="3"
+                fill="none"
+              />
+              <path
+                d="M0 740L36 638L259 641L312 700H500V810H0Z"
+                fill="url(#dash)"
+                stroke="#060b0f"
+                stroke-width="6"
+              />
+              <path
+                d="M9 758L38 657H247L302 729L301 810H-10Z"
+                fill="#071315"
+                stroke="#2a363e"
+                stroke-width="5"
+              />
+            </g>
+          </defs>
+          <use href="#pillar" />
+          <use href="#pillar" transform="translate(1400 0) scale(-1 1)" />
+          <path
+            d="M262 820V737L345 686L525 683L574 642H826L875 683L1055 686L1138 737V820Z"
+            fill="url(#dash)"
+            stroke="#0a1115"
+            stroke-width="6"
+          />
+          <path
+            d="M315 820V750L357 712H1043L1085 750V820"
+            fill="#20292c"
+            stroke="#060b0e"
+            stroke-width="5"
+          />
+          <path
+            d="M518 800V742L554 691H846L882 742V800"
+            fill="#08151a"
+            stroke="#36404a"
+            stroke-width="6"
+          />
+          <g fill="none" stroke="#819596" stroke-width="2">
+            <circle cx="431" cy="787" r="61" />
+            <circle cx="969" cy="787" r="61" />
+            <circle cx="431" cy="787" r="52" stroke-width="8" stroke-dasharray="2 8" />
+            <circle cx="969" cy="787" r="52" stroke-width="8" stroke-dasharray="2 8" />
+          </g>
+          <g stroke="#ffc085" stroke-width="4">
+            <path id="airspeedNeedle" d="M431 787v-45" />
+            <path id="altNeedle" d="M969 787v-45" />
+          </g>
+        </svg>
+        <div id="pitchLadder">
+          <div>10</div>
+          <div>05</div>
+          <div>00</div>
+          <div>05</div>
+          <div>10</div>
+        </div>
+      </div>
+      <div id="objective"><label id="callsign"></label><b id="task"></b></div>
+      <div id="compass">
+        <div id="tape"></div>
+        <strong id="heading"></strong>
+      </div>
+      <div id="integrity">
+        <span id="health"></span>
+        <div class="track"><div id="life"></div></div>
+      </div>
+      <div id="notice"></div>
+      <div id="winch" hidden><span></span><i></i></div>
+      <div id="uplink" hidden></div>
+      <div id="wingman" hidden></div>
+      <div id="ping" hidden></div>
+      <div id="way"></div>
+      <div id="aim">
+        <svg viewBox="0 0 94 30">
+          <path d="M1 12h27l6 7m59-7H66l-6 7M47 0v7" />
+          <circle cx="47" cy="14" r="2" />
+        </svg>
+      </div>
+      <div id="target"><span>LOCKED</span></div>
+      <div id="gunnerSight" hidden><i></i></div>
+      <canvas id="radar" width="280" height="280"></canvas>
+      <div id="flash"></div>
+      <div id="speed"></div>
+      <div id="arm">
+        <div id="gun"></div>
+        <div class="track"><div id="thermal"></div></div>
+      </div>
+      <div id="fps"></div>
+    </section>
+    <dialog id="lobby" aria-labelledby="roomTitle">
+      <div class="subhead">NAC &nbsp; / &nbsp; Two pilots <button id="leaveRoom">Back ×</button></div>
+      <h2 id="roomTitle">Co-op flight</h2>
+      <div id="offlineSetup" hidden>
+        <p>
+          For two players, open <b>Play Co-op.cmd</b> in the game folder. Choose a local session or a
+          trusted network, then open the address shown in the launcher.
+        </p>
+        <a href="http://127.0.0.1:8080/">Open local server ↗</a>
+      </div>
+      <div id="matchSetup">
+        <label for="operation">Host an operation</label>
+        <select id="operation">
+          <option value="0">01 / Silent Meridian</option>
+          <option value="1">02 / Narrow Passage</option>
+          <option value="4">05 / Black Tide</option>
+        </select>
+        <button class="primary" id="createRoom">Create room <span>→</span></button>
+        <form id="joinForm">
+          <label for="invite">Join your wingmate</label>
+          <div>
+            <input
+              id="invite"
+              placeholder="ROOM CODE"
+              maxlength="6"
+              required
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="Room code"
+            /><button id="joinRoom">Join →</button>
+          </div>
+        </form>
+      </div>
+      <div id="flightRoom" hidden>
+        <label>Room code</label>
+        <div id="roomCode"></div>
+        <div class="roster"><span id="seatOne">01 / Host</span><span id="seatTwo">02 / Guest</span></div>
+        <p id="roomDetails"></p>
+        <button id="startRoom" class="primary">Deploy together →</button>
+      </div>
+      <div id="leaveFlight" hidden>
+        <p>Flight continues while this window is open. Leaving disconnects your wingmate.</p>
+        <button id="stay" class="primary">Keep flying</button>
+      </div>
+      <div id="roomMessage" role="status"></div>
+    </dialog>
+    <dialog id="manual">
+      <div class="subhead">NAC &nbsp; / &nbsp; FIELD MANUAL <button id="close">Close ×</button></div>
+      <div id="fieldManual"></div>
+      <div id="flightManual">
+        <h2>Flight controls</h2>
+        <dl>
+          <dt>W / S</dt>
+          <dd>Forward / reverse</dd>
+          <dt>A / D</dt>
+          <dd>Turn left / right</dd>
+          <dt>Q / E</dt>
+          <dd>Strafe left / right. Hold to dodge missiles from either seat.</dd>
+          <dt>R / F</dt>
+          <dd>Climb / descend</dd>
+          <dt>Shift</dt>
+          <dd>Boost while moving</dd>
+          <dt>B</dt>
+          <dd>Hold to brake and hover low</dd>
+          <dt>M</dt>
+          <dd>Toggle live dispatch map</dd>
+          <dt>V</dt>
+          <dd>Inspect friendly units in solo play</dd>
+          <dt>P</dt>
+          <dd>Mark target for your co-op partner</dd>
+          <dt>1 / 2</dt>
+          <dd>Load medicine / parts at depot</dd>
+          <dt>Mouse / click</dt>
+          <dd>Aim / fire cannon</dd>
+          <dt>Right mouse</dt>
+          <dd>Zoom gunner sight</dd>
+          <dt>G</dt>
+          <dd>Last Light · Switch pilot / door gun. WASD scans, C recenters.</dd>
+          <dt>Space</dt>
+          <dd>Fire on a locked drone</dd>
+          <dt>X</dt>
+          <dd>Deploy countermeasures</dd>
+          <dt>C</dt>
+          <dd>Switch camera</dd>
+          <dt>Esc</dt>
+          <dd>Pause solo / leave co-op</dd>
+        </dl>
+        <p>
+          Turn toward orange radar contacts to acquire a lock. Release the trigger between bursts to cool
+          the cannon. Green markers show friendly objectives.
+        </p>
+      </div>
+    </dialog>
+    <div id="boot"><strong>BREAKWATER</strong><span id="bootmsg">Loading campaign</span></div>
+    <script src="three.min.js"></script>
+    <script>
+      window.addEventListener(
+        'error',
+        (event) => {
+          const msg = document.getElementById('bootmsg')
+          msg.textContent =
+            'Game unavailable. ' + (event.message || 'Check local game files and browser WebGL support.')
+          msg.dataset.error = 'true'
+        },
+        true,
+      )
+    </script>
+    <script src="world.js"></script>
+    <script src="aircraft.js"></script>
+    <script src="tracers.js"></script>
+    <script src="gunner.js"></script>
+    <script src="game.js"></script>
+    <script src="airlift.js"></script>
+    <script src="isles.js"></script>
+    <script src="fleet.js"></script>
+    <script src="atmosphere.js"></script>
+    <script src="multiplayer.js"></script>
+    <script src="lobby.js"></script>
+    <script src="operations.js"></script>
+    <script src="field-map.js"></script>
+    <script src="pathfinder.js"></script>
+    <script src="pier.js"></script>
+    <script src="supplies.js"></script>
+    <script src="impacts.js"></script>
+    <script src="infantry.js"></script>
+    <script src="hands.js"></script>
+    <script src="marksman.js"></script>
+    <script src="carrier-deck.js"></script>
+    <script src="carrier.js"></script>
+    <script src="story.js"></script>
+    <script src="ground.js"></script>
+    <script src="submarine.js"></script>
+    <script src="air-director.js"></script>
+    <script src="rescue.js"></script>
+    <script src="interface.js"></script>
+  </body>
+</html>
