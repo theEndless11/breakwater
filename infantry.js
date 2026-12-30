@@ -1,17 +1,22 @@
 // One shared set of rigid meshes. The character looks along local +Z.
 const createInfantry = (() => {
-  const cloth = 0x636869,
-    trim = 0x384244,
-    web = 0x6f6960,
-    edge = 0x9a927e,
-    pad = 0x2f3334,
-    rubber = 0x202526,
-    metal = 0x444c4d,
-    tape = 0xd05b35
-  let model,
-    serial = 0
-  const heads = [],
-    fabrics = []
+  const issue = {
+    cloth: 0x636869,
+    pants: 0x636869,
+    trim: 0x384244,
+    web: 0x6f6960,
+    edge: 0x9a927e,
+    pad: 0x2f3334,
+    rubber: 0x202526,
+    metal: 0x444c4d,
+    tape: 0xd05b35,
+  }
+  let { cloth, pants, trim, web, edge, pad, rubber, metal, tape } = issue
+  const models = new Map(),
+    heads = new Map(),
+    fabrics = new Map()
+  let serial = 0,
+    weaveMap
 
   // Profiles run upwards. Each ring specifies height, two radii, then
   // optional lateral and forward offsets. Folded fabric has uneven seams.
@@ -75,7 +80,8 @@ const createInfantry = (() => {
     )
     return segment
   }
-  function torso(g) {
+  // vest: 'full' carries plates and pouches, 'soft' only the panel, 'none' is a plain shirt.
+  function torso(g, vest = 'full') {
     shape(
       g,
       cloth,
@@ -95,7 +101,7 @@ const createInfantry = (() => {
       0.9,
       0.009,
     )
-    shape(
+    if (vest !== 'none') shape(
       g,
       trim,
       [
@@ -117,6 +123,24 @@ const createInfantry = (() => {
       0.74,
     )
     panel(g, metal, 0, 0.986, 0.13, 0.077, 0.046, 0.019)
+    if (vest === 'none') {
+      // Collar, placket and hem.
+      shape(g, trim, [
+        [1.468, 0.112, 0.094, 0, 0.05],
+        [1.5, 0.088, 0.086, 0, 0.06],
+        [1.518, 0.074, 0.078, 0, 0.068],
+      ])
+      shape(g, cloth, [
+        [0.94, 0.19, 0.137],
+        [0.975, 0.194, 0.139],
+        [1.03, 0.183, 0.124],
+      ])
+      return
+    }
+    if (vest === 'soft') {
+      for (const s of [-1, 1]) panel(g, trim, s * 0.128, 1.42, 0.05, 0.07, 0.05, 0.2)
+      return
+    }
     panel(g, pad, 0, 1.276, 0.17, 0.31, 0.207, 0.057)
     for (let i = 0; i < 3; i++) box(g, trim, 0, 1.262 + 0.033 * i, 0.199, 0.295, 0.022, 0.008)
     panel(g, tape, 0.025, 1.354, 0.201, 0.123, 0.027, 0.009)
@@ -183,8 +207,8 @@ const createInfantry = (() => {
       ctx.fill()
       ctx.restore()
     }
-    const hair = ['#382c24', '#211e1a', '#484138'][style]
-    ctx.fillStyle = ['#c48e71', '#94634a', '#d19976'][style]
+    const hair = ['#382c24', '#211e1a', '#484138', '#3b2618'][style]
+    ctx.fillStyle = ['#c48e71', '#94634a', '#d19976', '#d2a184'][style]
     ctx.fillRect(-110, -10, 220, 270)
     spot(0, 145, 69, 113, '#ffdeaf6b', true)
     spot(0, 81, 31, 14, '#652e2488', true)
@@ -232,7 +256,7 @@ const createInfantry = (() => {
       paint('#40261999', 'M0 169 Q28 166 44 169 Q28 165 0 169')
       paint('#4a29219a', 'M0 89 L15 82 L0 84')
       // Narrow beard along the jaw, shaped differently for each face.
-      const beard = [0.55, 0.92, 0.16][style]
+      const beard = [0.55, 0.92, 0.16, 0][style]
       ctx.globalAlpha = beard
       spot(47, 44, 50, 52, '#252628df', true)
       spot(62, 81, 21, 49, '#232125e8', true)
@@ -311,7 +335,7 @@ const createInfantry = (() => {
             : i <= 68
               ? ((i - 40) * Math.PI) / 56
               : Math.PI / 2 + ((i - 68) * Math.PI) / 24
-        const x = at(1) * Math.sin(angle) * (style === 1 ? 1.04 : style === 2 ? 0.96 : 1)
+        const x = at(1) * Math.sin(angle) * (style === 1 ? 1.04 : style === 2 ? 0.96 : style === 3 ? 0.94 : 1)
         const u = Math.abs(x),
           front = Math.cos(angle)
         let z = (at(2) + at(3) + (at(2) - at(3)) * front) / 2
@@ -364,9 +388,9 @@ const createInfantry = (() => {
     )
     portrait.name = 'portrait'
   }
-  function buildHead(g, style) {
-    const skin = [0xaa7155, 0x82553d, 0xba8060][style]
-    shape(g, [0x79513a, 0x563522, 0x88614a][style], [
+  function buildHead(g, style, gear = ['cap', 'beanie', 'helmet'][style], headset = true) {
+    const skin = [0xaa7155, 0x82553d, 0xba8060, 0xbf8b70][style]
+    shape(g, [0x79513a, 0x563522, 0x88614a, 0x8f6a55][style], [
       [-0.015, 0.054, 0.051, 0, -0.018],
       [0.032, 0.046, 0.053, 0, -0.014],
       [0.075, 0.047, 0.049, 0, -0.012],
@@ -376,7 +400,7 @@ const createInfantry = (() => {
       oval(g, skin, 0.075 * s, 0.111, 0.006, 0.014, 0.033, 0.019)
       oval(g, 0x734938, 0.082 * s, 0.114, 0.013, 0.008, 0.023, 0.012)
     }
-    if (style === 0) {
+    if (gear === 'cap') {
       shape(
         g,
         0x343b39,
@@ -416,7 +440,7 @@ const createInfantry = (() => {
       panel(g, 0x242b2b, 0, 0.194, 0.113, 0.05, 0.029, 0.005).rotation.x = -0.16
       for (let i = -1; i < 2; i++)
         box(g, 0x938a69, i * 0.009, 0.194, 0.116, 0.004, 0.014, 0.002).rotation.z = -0.38
-    } else if (style === 1) {
+    } else if (gear === 'beanie') {
       shape(
         g,
         0x202629,
@@ -443,7 +467,7 @@ const createInfantry = (() => {
         0.001,
         24,
       )
-    } else {
+    } else if (gear === 'helmet') {
       shape(
         g,
         trim,
@@ -467,11 +491,43 @@ const createInfantry = (() => {
       panel(g, metal, 0, 0.19, 0.127, 0.045, 0.054, 0.016).rotation.x = -0.25
       box(g, rubber, 0, 0.184, 0.135, 0.031, 0.028, 0.014)
     }
-    for (const s of [-1, 1]) {
+    if (gear === 'none') {
+      // Bare head: a cap of hair, down to the collar on style 3.
+      const hair = [0x382c24, 0x211e1a, 0x484138, 0x3b2618][style]
+      shape(
+        g,
+        hair,
+        [
+          [0.172, 0.081, 0.092, 0, -0.012],
+          [0.205, 0.078, 0.094, 0, -0.008],
+          [0.232, 0.053, 0.067, 0, -0.004],
+          [0.242, 0.014, 0.02],
+        ],
+        0.95,
+        0.003,
+        24,
+      )
+      if (style === 3) {
+        shape(
+          g,
+          hair,
+          [
+            [-0.02, 0.066, 0.03, 0, -0.092],
+            [0.05, 0.081, 0.043, 0, -0.078],
+            [0.13, 0.086, 0.054, 0, -0.056],
+            [0.2, 0.079, 0.055, 0, -0.045],
+          ],
+          0.9,
+          0.004,
+          20,
+        )
+      }
+    }
+    if (headset) for (const s of [-1, 1]) {
       oval(g, pad, s * 0.083, 0.106, -0.001, 0.021, 0.047, 0.037)
       oval(g, trim, s * 0.097, 0.106, -0.001, 0.012, 0.035, 0.031)
       rod(g, metal, V(s * 0.102, 0.126, 0.021), V(s * 0.085, 0.176, 0.033), 0.004)
-      if (style < 2) {
+      if (gear !== 'helmet') {
         const band = [
           V(s * 0.103, 0.12, 0),
           V(s * 0.093, 0.198, 0),
@@ -481,12 +537,12 @@ const createInfantry = (() => {
         for (let j = 1; j < band.length; j++) rod(g, rubber, band[j - 1], band[j], 0.008)
       }
     }
-    rod(g, rubber, V(0.106, 0.085, 0.015), V(0.057, 0.057, 0.122), 0.003)
-    panel(g, metal, 0.051, 0.057, 0.124, 0.021, 0.013, 0.015)
+    if (headset) rod(g, rubber, V(0.106, 0.085, 0.015), V(0.057, 0.057, 0.122), 0.003)
+    if (headset) panel(g, metal, 0.051, 0.057, 0.124, 0.021, 0.013, 0.015)
     bakeVehicle(g)
     face(g, style)
   }
-  function arms(g) {
+  function arms(g, kind = 'rifle') {
     for (const s of [-1, 1]) {
       const shoulder = V(s * 0.211, 1.413, 0.054)
       const elbow = s < 0 ? V(-0.298, 1.16, 0.207) : V(0.197, 1.199, 0.278)
@@ -547,7 +603,21 @@ const createInfantry = (() => {
         panel(hand, rubber, -0.009, 0.033 - i * 0.021, 0.033, 0.08, 0.02, 0.039)
       panel(hand, trim, 0.036, 0.022, 0.006, 0.029, 0.044, 0.079).rotation.x = 0.41
     }
+    longGun(g, kind)
+  }
+  function longGun(g, kind) {
     const gun = group(g, -0.096, 1.455, 0)
+    if (kind === 'shotgun') {
+      panel(gun, 0x4c3626, 0, -0.03, 0.21, 0.05, 0.108, 0.2)
+      box(gun, metal, 0, 0, 0.41, 0.055, 0.082, 0.24)
+      box(gun, 0x4c3626, 0, -0.068, 0.36, 0.04, 0.105, 0.05).rotation.x = -0.25
+      rod(gun, metal, V(0, 0.02, 0.5), V(0, 0.02, 0.94), 0.018)
+      rod(gun, rubber, V(0, -0.022, 0.5), V(0, -0.022, 0.86), 0.017)
+      panel(gun, 0x4c3626, 0, -0.018, 0.65, 0.064, 0.06, 0.18)
+      for (let i = 0; i < 6; i++) box(gun, rubber, 0, -0.018, 0.585 + i * 0.026, 0.066, 0.05, 0.008)
+      oval(gun, edge, 0, 0.044, 0.925, 0.005, 0.005, 0.005)
+      return
+    }
     panel(gun, rubber, 0, -0.023, 0.206, 0.055, 0.113, 0.193)
     box(gun, metal, 0, 0, 0.42, 0.064, 0.089, 0.258)
     box(gun, rubber, 0, -0.071, 0.389, 0.043, 0.119, 0.053).rotation.x = -0.19
@@ -562,7 +632,61 @@ const createInfantry = (() => {
     rod(gun, rubber, V(0, 0, 0.875), V(0, 0, 0.941), 0.026)
     box(gun, rubber, 0, 0.058, 0.724, 0.018, 0.05, 0.018)
   }
-  function leg(thigh, calf, foot, s) {
+  // Jointed arms for anyone not holding a long gun. Every segment runs up its own +Y.
+  function looseArm(upper, fore, hand, s, gloves) {
+    shape(
+      upper,
+      cloth,
+      [
+        [-0.05, 0.045, 0.045],
+        [-0.02, 0.08, 0.076],
+        [0.05, 0.089, 0.084],
+        [0.13, 0.079, 0.075],
+        [0.2, 0.071, 0.068],
+        [0.29, 0.066, 0.064],
+        [0.315, 0.045, 0.045],
+      ],
+      0.95,
+      0.004,
+    )
+    shape(
+      fore,
+      cloth,
+      [
+        [-0.02, 0.05, 0.05],
+        [0.02, 0.064, 0.062],
+        [0.1, 0.06, 0.058],
+        [0.2, 0.048, 0.047],
+        [0.25, 0.046, 0.045],
+      ],
+      0.95,
+      0.003,
+    )
+    const skin = gloves ? pad : 0xb27c62
+    shape(fore, gloves ? trim : cloth, [
+      [0.232, 0.047, 0.046],
+      [0.256, 0.045, 0.044],
+    ])
+    shape(hand, skin, [
+      [-0.012, 0.031, 0.026],
+      [0.03, 0.042, 0.026],
+      [0.075, 0.044, 0.024],
+      [0.09, 0.036, 0.02],
+    ])
+    for (let i = 0; i < 4; i++)
+      rod(hand, skin, V(-0.03 + i * 0.02, 0.075, 0), V(-0.032 + i * 0.021, 0.142 - Math.abs(i - 1.4) * 0.011, 0.018), 0.0095)
+    rod(hand, skin, V(-s * 0.034, 0.02, 0.006), V(-s * 0.062, 0.075, 0.026), 0.012)
+  }
+  // Compact pistol in the same finish as the rifle; the muzzle points along +Z.
+  function sidearm(g) {
+    panel(g, metal, 0, 0.03, 0.055, 0.031, 0.036, 0.2)
+    panel(g, rubber, 0, 0.006, 0.05, 0.029, 0.022, 0.17)
+    box(g, rubber, 0, -0.045, -0.018, 0.03, 0.105, 0.05).rotation.x = 0.2
+    for (let i = 0; i < 5; i++) box(g, rubber, 0, 0.03, -0.035 + i * 0.008, 0.033, 0.028, 0.003)
+    box(g, edge, 0, 0.051, 0.14, 0.005, 0.008, 0.008)
+  }
+  function leg(thigh, calf, foot, s, plain) {
+    const cloth = pants
     shape(
       thigh,
       cloth,
@@ -581,10 +705,10 @@ const createInfantry = (() => {
       0.94,
       0.007,
     )
-    panel(thigh, trim, s * 0.088, -0.205, 0.015, 0.059, 0.162, 0.141)
-    panel(thigh, web, s * 0.113, -0.172, 0.016, 0.02, 0.066, 0.143)
-    panel(thigh, pad, 0, -0.393, 0.071, 0.144, 0.168, 0.076)
-    panel(thigh, trim, 0, -0.391, 0.106, 0.113, 0.119, 0.042)
+    if (!plain) panel(thigh, trim, s * 0.088, -0.205, 0.015, 0.059, 0.162, 0.141)
+    if (!plain) panel(thigh, web, s * 0.113, -0.172, 0.016, 0.02, 0.066, 0.143)
+    if (!plain) panel(thigh, pad, 0, -0.393, 0.071, 0.144, 0.168, 0.076)
+    if (!plain) panel(thigh, trim, 0, -0.391, 0.106, 0.113, 0.119, 0.042)
     shape(
       calf,
       cloth,
@@ -666,10 +790,8 @@ const createInfantry = (() => {
     const mat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false })
     mesh(root, geo, mat, 0, 0.009, 0.035).rotation.x = -Math.PI / 2
   }
-  function build() {
-    const root = new T.Group()
-    contactShadow(root)
-    const fabric = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 })
+  function weave() {
+    if (weaveMap) return weaveMap
     // Mipmapped mottling on the cloth. Project from local positions once,
     // so fabric markings stay fixed while individual parts articulate.
     const data = new Uint8Array(128 * 128 * 4)
@@ -684,12 +806,19 @@ const createInfantry = (() => {
       data.set([value, value, value, 255], i * 4)
     }
     data.set([255, 255, 255, 255], 0)
-    fabric.map = new T.DataTexture(data, 128, 128)
-    fabric.map.wrapS = fabric.map.wrapT = T.RepeatWrapping
-    fabric.map.generateMipmaps = true
-    fabric.map.minFilter = T.LinearMipMapLinearFilter
-    fabric.map.magFilter = T.LinearFilter
-    fabric.map.needsUpdate = true
+    weaveMap = new T.DataTexture(data, 128, 128)
+    weaveMap.wrapS = weaveMap.wrapT = T.RepeatWrapping
+    weaveMap.generateMipmaps = true
+    weaveMap.minFilter = T.LinearMipMapLinearFilter
+    weaveMap.magFilter = T.LinearFilter
+    weaveMap.needsUpdate = true
+    return weaveMap
+  }
+  function build({ vest = 'full', gun = 'rifle', plain = false, loose = false, palette } = {}) {
+    ;({ cloth, pants, trim, web, edge, pad, rubber, metal, tape } = { ...issue, ...palette })
+    const root = new T.Group()
+    contactShadow(root)
+    const fabric = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, map: weave() })
     function part(parent, name, x = 0, y = 0, z = 0) {
       const node = group(parent, x, y, z)
       node.name = name
@@ -709,7 +838,7 @@ const createInfantry = (() => {
           const x = position.getX(i),
             y = position.getY(i),
             z = position.getZ(i)
-          if (color.getY(i) > 0.048 && color.getX(i) < 0.35)
+          if (!plain && color.getY(i) > 0.048 && color.getX(i) < 0.35)
             uv.push((x + 0.7 * z) * 1.4, (y + 0.4 * z) * 1.4)
           else uv.push(0.5 / 128, 0.5 / 128)
         }
@@ -720,11 +849,11 @@ const createInfantry = (() => {
     }
     const hips = part(root, 'hips', 0, 0.894, 0)
     const body = part(hips, 'body')
-    torso(body)
+    torso(body, vest)
     bake(body, 0.9)
     part(body, 'head', -0.014, 0.611, 0.073)
     const hands = part(body, 'arms', 0, 0.51, 0)
-    arms(hands)
+    arms(hands, gun)
     bake(hands, 1.41)
     const flash = oval(
       hands,
@@ -742,32 +871,53 @@ const createInfantry = (() => {
       const thigh = part(hips, 'thigh' + s, s * 0.105, 0, 0)
       const calf = part(thigh, 'calf' + s, 0, -0.414, 0)
       const foot = part(calf, 'foot' + s, 0, -0.414, 0)
-      leg(thigh, calf, foot, s)
+      leg(thigh, calf, foot, s, plain)
       bake(foot)
       bake(calf)
       bake(thigh)
+      if (!loose) continue
+      const upper = part(body, 'upper' + s),
+        fore = part(body, 'fore' + s),
+        hand = part(fore, 'hand' + s, 0, 0.255, 0)
+      looseArm(upper, fore, hand, s, vest === 'full')
+      bake(hand)
+      bake(fore)
+      bake(upper)
     }
+    if (loose) {
+      const pistol = part(body, 'pistol')
+      sidearm(pistol)
+      bake(pistol)
+      const spark = oval(pistol, flash.material, 0, 0.03, 0.2, 0.035, 0.033, 0.07)
+      spark.name = 'spark'
+      spark.visible = false
+    }
+    ;({ cloth, pants, trim, web, edge, pad, rubber, metal, tape } = issue)
     return root
   }
-  return function createInfantry(world) {
-    model ||= build()
-    const g = model.clone()
+  // Without an outfit this is Breakwater's own soldier. An outfit is
+  // { key, vest, gun, plain, loose, palette, style, gear, headset, shade }.
+  function createInfantry(world, outfit = {}) {
+    const key = outfit.key ?? ''
+    if (!models.has(key)) models.set(key, build(outfit))
+    const g = models.get(key).clone()
     const index = serial++,
-      style = index % 3
-    if (!heads[style]) {
-      heads[style] = new T.Group()
-      buildHead(heads[style], style)
+      style = outfit.style ?? index % 3,
+      look = [style, outfit.gear, outfit.headset].join()
+    if (!heads.has(look)) {
+      heads.set(look, new T.Group())
+      buildHead(heads.get(look), style, outfit.gear, outfit.headset)
     }
-    const shade = (index + Math.floor(index / 3)) % 3
+    const shade = outfit.shade ?? (index + Math.floor(index / 3)) % 3
     g.traverse((m) => {
       if (!m.isMesh || !m.material.map || !m.material.vertexColors) return
-      if (!fabrics[shade]) {
-        fabrics[shade] = m.material.clone()
-        fabrics[shade].color.setHex([0xffffff, 0xd7dffe, 0xffe0b0][shade])
+      if (!fabrics.has(shade)) {
+        fabrics.set(shade, m.material.clone())
+        fabrics.get(shade).color.setHex([0xffffff, 0xd7dffe, 0xffe0b0][shade])
       }
-      m.material = fabrics[shade]
+      m.material = fabrics.get(shade)
     })
-    g.scale.set([1, 0.95, 1.04][style], 1 + (index % 5) * 0.009 - 0.017, 1)
+    g.scale.set([1, 0.95, 1.04, 0.92][style], 1 + (index % 5) * 0.009 - 0.017, 1)
     world.add(g)
     const part = (name) => g.getObjectByName(name)
     const hips = part('hips'),
@@ -775,7 +925,7 @@ const createInfantry = (() => {
       head = part('head'),
       arms = part('arms'),
       flash = part('flash')
-    head.add(heads[style].clone())
+    head.add(heads.get(look).clone())
     head.scale.set(1.12, 1.09, 1.07)
     const portrait = part('portrait')
     const legs = [part('thigh-1'), part('thigh1')]
@@ -801,7 +951,8 @@ const createInfantry = (() => {
       lastAge = age
       forward = damp(forward, movement?.forward ?? (walk ? 2 : 0), 15, dt)
       lateral = damp(lateral, movement?.side ?? 0, 15, dt)
-      const hit = movement?.hit ?? 0
+      const hit = movement?.hit ?? 0,
+        crouch = movement?.crouch ?? 0
       pitch = damp(pitch, T.MathUtils.clamp(movement?.aimPitch ?? 0, -0.52, 0.45), 12, dt)
       const turn = g.rotation.y - lastYaw
       lastYaw = g.rotation.y
@@ -823,11 +974,16 @@ const createInfantry = (() => {
       const readiness = (1 - motion) * (0.5 + 0.5 * Math.cos(age * 1.4 + index))
       const lean = T.MathUtils.clamp(lateral * 0.044, -0.16, 0.16)
       hips.position.y =
-        0.888 - 0.064 * motion + 0.032 * stride * stride - 0.038 * readiness - 0.047 * hit
+        0.888 -
+        0.064 * motion +
+        0.032 * stride * stride -
+        0.038 * readiness -
+        0.047 * hit -
+        0.41 * crouch
       hips.position.x = -0.026 * stride + 0.013 * readiness * breath
       hips.rotation.y = 0.078 * stride + lean - 0.54 * lag
       body.rotation.y = -0.12 * stride - lean + 0.18 * lag + hit * 0.12
-      body.rotation.x = 0.054 + 0.09 * motion + 0.012 * breath - 0.12 * hit - 0.022 * kick
+      body.rotation.x = 0.054 + 0.09 * motion + 0.012 * breath - 0.12 * hit - 0.022 * kick + 0.24 * crouch
       body.rotation.z = 0.041 * stride + 0.025 * readiness - lean + 0.11 * hit
       const look = movement ? 0.032 * breath : 0.23 * Math.sin(age * 0.93 + index)
       head.rotation.set(
@@ -865,6 +1021,59 @@ const createInfantry = (() => {
     }
     g.visible = false
     animate(0, 0)
-    return { g, p: g.position, legs, flash, animate }
+    return { g, p: g.position, legs, calves, feet, hips, body, head, arms, flash, part, animate }
   }
+  // Someone who has just been hit for the last time: a copy that buckles at the knees and goes
+  // over the way the round pushed. The original can be hidden and reused straight away.
+  createInfantry.fall = (figure, forward) => {
+    const g = figure.g.clone(),
+      part = (name) => g.getObjectByName(name),
+      hips = part('hips'),
+      body = part('body'),
+      head = part('head'),
+      ease = (t) => (t = Math.min(1, Math.max(0, t))) * t * (3 - 2 * t),
+      way = forward ? 1 : -1,
+      twist = Math.random() - 0.5,
+      lead = twist > 0 ? 1 : -1
+    let age = 0
+    part('flash').visible = false
+    g.visible = true
+    figure.g.parent.add(g)
+    return {
+      g,
+      update(dt) {
+        if (age > 1.2) return
+        age += dt
+        const buckle = ease(age / 0.3),
+          topple = ease((age - 0.16) / 0.46),
+          slack = buckle * (1 - topple)
+        hips.position.y = 0.88 - 0.37 * buckle - 0.36 * topple
+        hips.position.z = way * 0.24 * topple
+        hips.rotation.set(way * 1.52 * topple, twist * 0.5 * topple, twist * 0.55 * topple)
+        body.rotation.set(way * 0.07 * topple, twist * 0.3 * topple, twist * 0.2 * topple)
+        head.rotation.set((forward ? -0.2 : 0.12) * topple, twist * topple, twist * 0.6 * topple)
+        for (const s of [-1, 1]) {
+          const bend = s === lead ? 0.75 : 0.16
+          part('thigh' + s).rotation.set(
+            -0.75 * slack - (forward ? -bend * 0.1 : bend * 0.7) * topple,
+            0,
+            s * (0.1 + 0.12 * topple) * buckle,
+          )
+          part('calf' + s).rotation.x = 1.5 * slack + bend * topple
+          part('foot' + s).rotation.x = 0.55 * topple
+        }
+      },
+    }
+  }
+  // Loose copies of the long guns, for one that has been dropped.
+  createInfantry.weapon = (kind) => {
+    const g = new T.Group()
+    if (kind === 'pistol') sidearm(g)
+    else longGun(g, kind)
+    bakeVehicle(g)
+    for (const m of g.children)
+      if (m.isMesh && kind !== 'pistol') m.geometry.translate(0.096, -1.455, -0.45)
+    return g
+  }
+  return createInfantry
 })()

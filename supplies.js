@@ -153,6 +153,7 @@ const fieldSupplies = (() => {
   }
   return {
     start,
+    tell,
     update,
     blocks,
     available,

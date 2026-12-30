@@ -74,7 +74,12 @@ let relay
   }
   for (let i = 0; i < 80; i++) {
     await delay(250)
-    if (await run("document.getElementById('boot')?.style.opacity==='0'")) break
+    if (
+      await run(
+        "document.getElementById('boot')?.style.opacity==='0'&&renderer.info.render.calls>0",
+      )
+    )
+      break
   }
   assert.ok(
     await run("renderer.info.render.calls>0 && $('boot').style.opacity==='0'"),
@@ -86,6 +91,86 @@ let relay
     const r = await call('Page.captureScreenshot', { format: 'jpeg', quality: 88 })
     fs.writeFileSync(path.join(folder, name + '.jpg'), Buffer.from(r.data, 'base64'))
     console.log(path.join(folder, name + '.jpg'))
+  }
+  if (process.argv.includes('--field')) {
+    // Wounds, flashbangs, surrender and kit in the campaign, stepped by hand so nothing depends on frame rate.
+    await run(`story.active&&$('storySwitch').click()
+      window.F=groundMode
+      window.key=(code,on)=>dispatchEvent(new KeyboardEvent(on?'keydown':'keyup',{code}))
+      window.step=(s,quiet=true)=>{for(let t=0;t<s&&state==='play';t+=1/30){if(quiet)freeze();ops.frame(0,1/30)}}
+      // One raider, stood still, everyone else gone.
+      window.freeze=()=>{for(const a of F.squad)if(a!==window.him)a.g.visible=false;if(window.him){him.stun=Math.max(him.stun,.5);him.p.copy(spot)}}
+      window.fresh=(gear='light',level=1,id=5)=>{
+        if(state==='play')ops.pause()
+        fieldKit.gear=gear;$('level').value=level;choose(id);deploy();window.him=null
+        const a=F.squad.find(a=>a.g.visible);window.spot=V(-3.7,0,37);window.him=a;step(.1);F.eye.rotation.set(0,0,0);return a
+      };true`)
+    const look = "F.eye.rotation.set(Math.atan2(1.2-F.eye.position.y,6),0,0)"
+    // Facing a flashbang blinds; turning away spares the eyes but not the ears.
+    const blast = (yaw) =>
+      run(`(()=>{fresh();F.eye.rotation.y=${yaw};fieldBangs.toss(V(-3.7,1,38),V(),.05);step(.2)
+        return [officer.stun,officer.disorient,+$('bangWhite').style.opacity]})()`)
+    const facing = await blast(0),
+      away = await blast(Math.PI)
+    assert.ok(facing[0] > 1.5 && facing[2] > 0.9, 'Blinded: ' + facing)
+    assert.ok(away[0] < 1 && away[2] < 0.7 && away[1] > 0.3, 'Looked away: ' + away)
+    await run('fresh();fieldBangs.toss(V(-3.7,1,38),V(),.05);step(1.6);true')
+    await snap('field_flash')
+    await run('step(14);true')
+    assert.deepEqual(await run("[officer.stun,+$('bangWhite').style.opacity]"), [0, 0], 'Sight returns')
+    // One rifle round through an unarmoured chest.
+    assert.equal(
+      await run(`(()=>{fresh();him.vitals.armor='none';${look};key('Aim',true)
+        dispatchEvent(new MouseEvent('mousedown',{button:2}));step(.5);${look}
+        dispatchEvent(new MouseEvent('mousedown',{button:0}));step(.05);dispatchEvent(new MouseEvent('mouseup',{button:0}));step(.1)
+        dispatchEvent(new MouseEvent('mouseup',{button:2}));return him.g.visible})()`),
+      false,
+      'One round to the chest',
+    )
+    assert.equal(
+      await run("fresh();officer.body.armor='none';officer.takeHit({zone:'thorax',side:1,facing:'front',cal:'7.62'});step(9);state"),
+      'lost',
+      'It works both ways',
+    )
+    // A leg: no sprinting, bleeding until the tourniquet is on.
+    const leg = await run(`(()=>{fresh();spot.set(9,0,-40);officer.takeHit({zone:'leg',side:1,facing:'front',cal:'7.62'})
+      const from=F.eye.position.z;key('KeyW',true);key('ShiftLeft',true);step(1.5);key('KeyW',false);key('ShiftLeft',false)
+      const bleeding=officer.body.bleed,moved=from-F.eye.position.z,report=$('bodyState').textContent
+      Math.random=(r=>()=>.999*(r=(r*16807)%2147483647)/2147483647)(7)
+      officer.stress=0;officer.hr=90;for(let i=0;i<4&&officer.body.bleed;i++){key('KeyH',true);step(3);key('KeyH',false);step(.1)}
+      return [bleeding>0,moved<4.2,/Leg hit/.test(report),officer.body.bleed,officer.alive]})()`)
+    assert.deepEqual(leg, [true, true, true, 0, true])
+    await run('officer.body.hp=45;officer.shock=.8;step(.5);true')
+    await snap('field_wounded')
+    // Shout, hands up, cuffs. The place he held in the squad is free again.
+    const caught = await run(`(()=>{fresh();${look};him.nerve=9;key('KeyV',true);step(.1);key('KeyV',false)
+      const up=him.state;F.eye.position.set(-3.7,1.6,39);${look};step(.1);key('KeyE',true);step(1.6);key('KeyE',false)
+      return [up,him.state,him.g.visible]})()`)
+    assert.deepEqual(caught, ['quit', 'held', false])
+    await snap('field_restrained')
+    // Raiders throw flashbangs of their own.
+    assert.ok(
+      await run(`(()=>{fresh();let n=0;const toss=fieldBangs.toss;fieldBangs.toss=(...a)=>{n++;toss(...a)}
+        him.bangs=1;spot.set(-3.7,0,30);officer.takeHit=()=>{}
+        for(let i=0;i<900&&!n;i++){for(const a of F.squad)if(a!==him)a.g.visible=false;him.p.copy(spot);ops.frame(0,1/30)}
+        fieldBangs.toss=toss;delete officer.takeHit;return n>0&&/Flashbang/.test($('fieldLayer').textContent)})()`),
+      'Raider flashbang',
+    )
+    // Sidearm, stoppage drill, shield and the body camera.
+    assert.match(await run("fresh();key('Digit3',true);step(.1);key('Digit3',false);$('opAmmo').textContent"), /^17 /)
+    assert.ok(
+      await run(`(()=>{fresh();officer.jamChance=()=>1;key('Space',true);step(.1);key('Space',false);step(.2);delete officer.jamChance
+        const stuck=/Clear the jam/.test($('fieldLayer').textContent);key('KeyJ',true);step(3.5);key('KeyJ',false)
+        return stuck&&!/jam/.test($('fieldLayer').textContent)})()`),
+      'Jam and clear',
+    )
+    await run("fieldKit.view='bodycam';fieldKit.team='pair';fresh('shield',1,9);step(1);true")
+    assert.equal(await run('F.mates.filter(m=>m.g.visible).length'), 2)
+    await snap('field_bodycam')
+    await run("fieldKit.view='clear';fieldKit.team='alone';ops.pause();true")
+    console.log('Flash blindness, wounds, tourniquet, surrender, jams, shield and body camera passed')
+    await call('Browser.close')
+    return
   }
   if (process.argv.includes('--rescue')) {
     await run(`choose(2);deploy();airDirector.reset();rescueSeat.toggle()

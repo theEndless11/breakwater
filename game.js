@@ -222,12 +222,20 @@ function tone(hz, duration, volume) {
   osc.start()
   osc.stop(audio.currentTime + duration)
 }
+// 0 hears everything, 1 almost nothing: blasts, gunfire and shock close the world off.
+let hearing
+function deafen(k) {
+  hearing?.frequency.setTargetAtTime(20000 * (1 - k) ** 2.6 + 160, audio.currentTime, 0.12)
+}
 function startAudio() {
   if (!window.AudioContext) return
   if (!audio) {
     audio = new AudioContext()
     gain = audio.createGain()
-    gain.connect(audio.createDynamicsCompressor()).connect(audio.destination)
+    hearing = audio.createBiquadFilter()
+    hearing.type = 'lowpass'
+    hearing.frequency.value = 20000
+    gain.connect(hearing).connect(audio.createDynamicsCompressor()).connect(audio.destination)
     engineBus = audio.createGain()
     engineBus.connect(gain)
     noiseBuffer = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate)
@@ -255,6 +263,8 @@ function startAudio() {
     whine.start()
   }
   audio.resume()
+  hearing.frequency.cancelScheduledValues(0)
+  hearing.frequency.value = 20000
   engineBus.gain.value = mode >= 5 ? 0 : 1
   gain.gain.value = muted ? 0 : 1
 }

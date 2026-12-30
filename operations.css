@@ -356,18 +356,21 @@
 }
 #storyCarry,
 #storyMeta,
-#storySwitch {
+#storySwitch,
+#closeQuarters {
   font: 600 12px var(--mono);
   letter-spacing: 0.65px;
   text-transform: uppercase;
   color: var(--accent);
 }
-#storySwitch {
+#storySwitch,
+#closeQuarters {
   border: var(--line);
   padding: 9px 14px;
   background: #051520b0;
 }
-#storySwitch:hover {
+#storySwitch:hover,
+#closeQuarters:hover {
   background: #273946;
 }
 #storyCarry {
@@ -412,7 +415,8 @@
   #menu.story main {
     width: 90vw;
   }
-  #storySwitch {
+  #storySwitch,
+#closeQuarters {
     font-size: 10px;
     padding: 5px;
   }
@@ -672,4 +676,44 @@ body:has(#fieldMap.expanded) #storyRadio {
 #gunnerSight.confirmed {
   color: #ff874e;
   transform: translate(-50%, -50%) rotate(45deg);
+}
+#kitRow {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 1.2vh;
+}
+#kitRow[hidden] {
+  display: none;
+}
+#kitRow label {
+  font: 600 11px var(--mono);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--ice);
+}
+#kitRow select {
+  display: block;
+  width: 100%;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--white);
+  border: 0;
+  background: #0c1a24b8;
+  padding: 4px 6px;
+}
+#bangWhite {
+  position: absolute;
+  inset: 0;
+  background: #fdfdf6;
+  opacity: 0;
+}
+#bodyState {
+  color: #d3e2ea;
+  background: linear-gradient(-90deg, #05131ec4, transparent);
+  padding: 6px 16px 6px 40px;
+  font: 600 11px/1.7 var(--mono);
+}
+#bodyState.hurt {
+  color: #ffb08a;
 }

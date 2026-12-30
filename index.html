@@ -62,6 +62,9 @@
               <path d="M17 10 4 17v3l13-3-1 5-4 2 7-1 7 1-4-2-1-5 13 3v-3L21 10l-2-8z" /></svg
             >Air
           </button>
+          <button data-role="cqb">
+            <svg viewBox="0 0 38 28"><path d="M8 26V3h15v23M4 26h30M23 6l8 3v17M19 14v3" /></svg>CQB
+          </button>
         </nav>
         <div id="fieldChapters"></div>
         <div id="tabs">
@@ -102,6 +105,26 @@
             <option value="2">Veteran</option>
           </select>
         </div>
+        <div id="kitRow">
+          <label
+            >Kit<select id="fieldGear">
+              <option value="assaulter">Assaulter</option>
+              <option value="light">Light and fast</option>
+              <option value="shield">Shield and pistol</option>
+              <option value="shield+rifle">Shield and rifle</option>
+            </select></label
+          ><label
+            >Team<select id="fieldTeam">
+              <option value="alone">Alone</option>
+              <option value="pair">Two officers</option>
+            </select></label
+          ><label
+            >View<select id="fieldView">
+              <option value="clear">Clear</option>
+              <option value="bodycam">Body camera</option>
+            </select></label
+          >
+        </div>
         <button id="launch">Deploy</button>
         <button id="waitHere" hidden>Stay at briefing</button>
         <button id="nextOp" hidden></button>
@@ -115,6 +138,7 @@
         <button id="help"><kbd>H</kbd> Controls</button
         ><button id="inspect"><kbd>V</kbd> Unit viewer</button
         ><button id="storySwitch">Single missions</button
+        ><button id="closeQuarters">Close quarters</button
         ><span id="browseHint"><kbd>↑</kbd> <kbd>↓</kbd> Select mission</span><span id="record"></span>
       </footer>
     </section>
@@ -395,9 +419,22 @@
     <script src="infantry.js"></script>
     <script src="hands.js"></script>
     <script src="marksman.js"></script>
+    <script src="cqb/start.js"></script>
+    <script src="cqb/voices.js"></script>
+    <script src="cqb/util.js"></script>
+    <script src="cqb/weapons.js"></script>
+    <script src="cqb/wounds.js"></script>
+    <script src="cqb/hitbox.js"></script>
+    <script src="cqb/audio.js"></script>
+    <script src="cqb/models.js"></script>
+    <script src="cqb/sidearm.js"></script>
+    <script src="cqb/people.js"></script>
+    <script src="cqb/condition.js"></script>
+    <script src="cqb/post.js"></script>
     <script src="carrier-deck.js"></script>
     <script src="carrier.js"></script>
     <script src="story.js"></script>
+    <script src="field-senses.js"></script>
     <script src="ground.js"></script>
     <script src="submarine.js"></script>
     <script src="air-director.js"></script>

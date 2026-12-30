@@ -38,6 +38,12 @@ const groundMode = (() => {
     kickView,
     pier,
     climb = 0,
+    vx = 0,
+    vz = 0,
+    breath = 1,
+    raise = 0,
+    plant = 0,
+    sprinting = false,
     trigger = 0,
     deckTarget
   const onDeck = () => mode === 9 || mode === 10
@@ -398,28 +404,46 @@ const groundMode = (() => {
   }
 
   const leanOffset = V()
+  // Rifle, marksman rifle, sidearm. `cd` is the time between shots, `tac` and `dry` the two reloads.
+  const { WEAPONS, KIT_PRESETS, DEFAULT_KIT, SHIELDS, CALIBERS, kitSpeed, stopChance } = CQB.weapons,
+    { hitboxFor, rayVsHitbox } = CQB.hitbox,
+    heard = CQB.audio
+  const arms = [
+    { name: 'AR–12', cap: 30, def: WEAPONS.m4, cal: '5.56', cd: 0.113, tac: 1.9, dry: 2.4, spread: 0.02, auto: true },
+    { name: 'Northstar', cap: 5, def: WEAPONS.m4, cal: '.338', cd: 0.96, tac: 2.1, dry: 2.6, spread: 0.05, auto: true },
+    { name: 'Sidearm', cap: 17, def: WEAPONS.glock, cal: '9mm', cd: 0.15, tac: 1.5, dry: 1.9, spread: 0.018 },
+  ]
+  const fullAmmo = () => [
+    [30, 120],
+    [5, 15],
+    [17, 51],
+  ]
   let weapons,
     ammo,
+    slot = 0,
     sniper = false,
     lean = 0,
     scope
   function rifle() {
-    weapons = [createViewmodel(eye), createMarksman(eye)]
+    weapons = [createViewmodel(eye), createMarksman(eye), createSidearm(eye)]
     for (const w of weapons) w.gun.visible = false
     gun = weapons[0].gun
   }
   function equip(index, initial = false) {
     if (!initial) {
-      if (index === Number(sniper)) return
-      ammo[Number(sniper)] = [mag, stock]
+      if (index === slot) return
+      ammo[slot] = [mag, stock]
       ops.noise(0.21, 2100, 0.13)
     }
-    sniper = !!index
+    slot = index
+    sniper = index === 1
+    jam = false
+    clearing = 0
     gun.visible = false
     ;({ gun, muzzle, animate: animateView, kick: kickView } = weapons[index])
     ;[mag, stock] = ammo[index]
     load = trigger = aim = recoil = 0
-    if (!initial) cd = Math.max(cd, 0.23)
+    if (!initial) cd = Math.max(cd, officer.fumbles('Fumbled the draw') ? 0.7 : 0.23)
     gun.visible = true
     kickView(true)
   }
@@ -503,7 +527,27 @@ const groundMode = (() => {
     makeTruck()
     rifle()
     rainField()
-    for (let i = 0; i < 9; i++) squad.push(createInfantry(world))
+    for (let i = 0; i < 9; i++) squad.push(raider())
+    // Their own blue so you never have to guess in the smoke.
+    for (let i = 0; i < 2; i++)
+      mates.push(
+        createInfantry(world, {
+          key: 'mate',
+          palette: { cloth: 0x2b3a4c, pants: 0x2b3440, trim: 0x1c2328, web: 0x3a4146, pad: 0x1b2023 },
+          gear: 'helmet',
+          style: i,
+        }),
+      )
+    torch = new T.SpotLight(0xfff6e0, 0, 34, 0.4, 0.5, 1.2)
+    torch.position.set(0.12, -0.12, -1.25) // ahead of the gun and the shield, so it doesn't light them
+    torch.target.position.set(0, 0, -20)
+    eye.add(torch, torch.target)
+    shields = {}
+    for (const k in SHIELDS) {
+      shields[k] = CQB.models.makeShield(k)
+      shields[k].group.visible = false
+      eye.add(shields[k].group)
+    }
 
     for (let i = 0; i < 45; i++) {
       const m = new T.Sprite(
@@ -559,15 +603,20 @@ const groundMode = (() => {
       m.material.opacity = 0.67 * (1 - u)
     }
     renderer.render(world, eye)
+    if (inFight) fieldLens.draw(frameTime, eye, officer)
   }
   function preview(t) {
+    inFight = false
     guidePath.hide()
     fieldSupplies.hide()
     fieldFX.hide()
     init()
     environment()
     gun.visible = false
-    for (const a of squad) a.g.visible = false
+    for (const a of [...squad, ...mates]) a.g.visible = false
+    for (const k in shields) shields[k].group.visible = false
+    torch.intensity = 0
+    clearFallen()
     trails.reset()
     truck.position.set(0, 0, 33)
     if (onDeck()) {
@@ -597,7 +646,6 @@ const groundMode = (() => {
   const p = eye.position
   let level,
     variant,
-    hp,
     mag,
     stock,
     cd,
@@ -618,6 +666,40 @@ const groundMode = (() => {
     truckHP,
     spawned
   let reticle, target, messages, targets, alertUntil, warning, westTime, eastTime
+  const mates = []
+  // How you're holding up, and what you're carrying besides the guns.
+  let torch,
+    shields,
+    status,
+    inFight = false,
+    frameTime = 0,
+    jam = false,
+    clearing = 0,
+    clearLength = 2,
+    loadLength = 1,
+    semi = false,
+    bangs = 2,
+    dressings = 2,
+    aidT = 0,
+    cuffT = 0,
+    shoutCd = 0,
+    peek = 0,
+    peekSide = 0,
+    shieldAside = false,
+    shieldUp = 0,
+    shieldJolt = 0,
+    paceK = 1,
+    stepAcc = 0,
+    limp = 0,
+    order = 'follow',
+    bangCool = 0,
+    detained = 0,
+    trail = 0,
+    captive = null
+  const wobble = V(),
+    post = V()
+  const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
+  const fighting = (a) => a.g.visible && a.state === 'fight'
   // Reinforcements use the less watched side of the street. Switch sides
   // between waves to draw them away from the convoy.
   function reinforcement(z) {
@@ -641,11 +723,49 @@ const groundMode = (() => {
     ops.layer.appendChild(node)
     return node
   }
+  // Bodies stay where they fell; the oldest goes once there are more than a dozen.
+  const fallen = []
+  function clearFallen() {
+    for (const f of fallen.splice(0)) f.g.removeFromParent()
+  }
+  function lay(f) {
+    fallen.push(f)
+    if (fallen.length > 14) fallen.shift().g.removeFromParent()
+  }
+  // One of Breakwater's soldiers with a second pair of arms for when the rifle goes down.
+  function raider() {
+    const a = createInfantry(world, { key: 'street', loose: true })
+    a.free = {
+      upper: [a.part('upper-1'), a.part('upper1')],
+      fore: [a.part('fore-1'), a.part('fore1')],
+    }
+    a.part('pistol').visible = false
+    bareHands(a, false)
+    return a
+  }
+  function bareHands(a, on) {
+    a.arms.visible = !on
+    for (const m of [...a.free.upper, ...a.free.fore]) m.visible = on
+  }
   function spawn(x, z, role = 0) {
     const a = squad.find((b) => !b.g.visible)
     if (!a) return
     Object.assign(a, {
-      hp: role === 2 ? 5 : level === 0 ? 2 : 3,
+      // Rushers travel light, the heavies wear plates and a helmet, the rest a soft vest now and then.
+      vitals: new CQB.wounds.Body(
+        role === 2 ? 'plate3' : role === 0 && rng() < [0, 0.3, 0.5][level] ? 'soft' : 'none',
+        role === 2 ? 'ballistic' : 'none',
+      ),
+      state: 'fight',
+      stun: 0,
+      pressed: 0,
+      nerve: 0,
+      tired: 0,
+      fake: rng() < 0.15,
+      bangs: role === 2 || (level > 0 && rng() < 0.5) ? 1 : 0,
+      lost: 9,
+      crouch: 0,
+      met: false,
       role,
       cool: 1.18 + rng(),
       side: rng() > 0.5 ? 1 : -1,
@@ -656,6 +776,7 @@ const groundMode = (() => {
       age: 0,
       flinch: 0,
     })
+    bareHands(a, false)
     a.p.set(x, 0, z)
     for (let step = 1; blocked(a.p) && step < 30; step++) {
       a.p.set(x + Math.cos(step * 2.4) * step * 0.36, 0, z + Math.sin(step * 2.4) * step * 0.36)
@@ -670,11 +791,32 @@ const groundMode = (() => {
     fieldFX.start(world)
     fieldMap.start()
     guidePath.start(world)
-    ammo = [
-      [30, 120],
-      [5, 15],
-    ]
-    equip(0, true)
+    const kit = { ...KIT_PRESETS[fieldKit.gear] }
+    if (l === 0) kit.armor = 'plate4'
+    officer.equip(kit)
+    officer.lo.shield = SHIELDS[kit.shield] ? kit.shield : null
+    paceK = kitSpeed(kit) / kitSpeed(DEFAULT_KIT)
+    bangs = kit.flash
+    dressings = kit.aid
+    aidT = cuffT = shoutCd = peek = shieldUp = shieldJolt = stepAcc = limp = detained = trail = 0
+    bangCool = 12
+    semi = shieldAside = false
+    captive = null
+    order = 'follow'
+    wobble.set(0, 0, 0)
+    torch.intensity = 0
+    for (const k in shields) shields[k].group.visible = k === officer.lo.shield
+    fieldLens.start(fieldKit.view === 'bodycam')
+    fieldBlood.start(world)
+    fieldBangs.start(
+      world,
+      (q) => Math.abs(q.x) > 13.6 || Math.abs(q.z) > 56 || obstacles.some((o) => q.y < o.h && inside(q, o, 0.03)),
+      burst,
+    )
+    status = element('right:3vw;top:calc(4.6vh + 66px);transform:none;text-align:right;white-space:pre-line')
+    status.id = 'bodyState'
+    ammo = fullAmmo()
+    equip(kit.primary === 'pistol' ? 2 : 0, true)
     leanOffset.set(0, 0, 0)
     lean = 0
     scope = document.createElement('div')
@@ -682,15 +824,18 @@ const groundMode = (() => {
     scope.hidden = true
     scope.innerHTML = '<div><b></b><i></i><span>4× &nbsp; NORTHSTAR</span></div>'
     ops.layer.append(scope)
-    climb = trigger = 0
+    climb = trigger = vx = vz = raise = plant = 0
+    breath = 1
+    sprinting = false
+    clearFallen()
     level = l
     variant = v
     ended = false
     alertUntil = westTime = eastTime = 0
     seed = 1 + Math.floor(Math.random() * 2147483645)
-    hp = truckHP = 100
-    mag = 30
-    stock = 120
+    truckHP = 100
+    ;[mag, stock] = ammo[slot]
+    inFight = true
     cd =
       load =
       regen =
@@ -713,7 +858,7 @@ const groundMode = (() => {
     eye.updateProjectionMatrix()
     gun.visible = true
     truck.position.z = truckBounds.z = 33
-    for (const a of squad) a.g.visible = false
+    for (const a of [...squad, ...mates]) a.g.visible = false
     trails.reset()
     if (onDeck()) {
       carrier.reset(level)
@@ -738,6 +883,23 @@ const groundMode = (() => {
       spawn(-4, 15)
       spawn(2.2, 15, 1)
     }
+    if (fieldKit.team === 'pair')
+      mates.forEach((m, i) => {
+        m.g.visible = true
+        m.g.rotation.y = Math.PI
+        Object.assign(m, {
+          vitals: new CQB.wounds.Body('plate3', 'ballistic'),
+          age: 0,
+          cool: 1,
+          blink: 0,
+          flinch: 0,
+          crouch: 0,
+          seen: 0,
+          name: ['Rook', 'Sable'][i],
+        })
+        m.p.set(p.x + (i ? 1.7 : -1.7), 0, p.z + 1.8)
+        if (blocked(m.p)) m.p.set(p.x, 0, p.z + 2 + i)
+      })
     reticle = element('left:50%;top:50%;color:white;font:24px Arial;text-shadow:0 1px 3px #000', '+')
     target = element(
       'font:700 12px Consolas;color:#cdff9e;background:#051a1cde;padding:5px 8px;border-bottom:2px solid #b8fb75',
@@ -779,72 +941,411 @@ const groundMode = (() => {
     return reach
   }
 
+  // Everyone the raiders can shoot at, as close-quarters hit volumes. Soldiers' models face +Z, hence the turn.
+  const figure = (a) =>
+    hitboxFor({ x: a.p.x, z: a.p.z, yaw: a.g.rotation.y + Math.PI, crouch: a.state === 'quit' ? 1 : a.crouch })
+  function myBox() {
+    const lo = officer.lo.shield && !sprinting && slot !== 1 && aidT <= 0 ? officer.lo.shield : null
+    return hitboxFor({
+      x: p.x - leanOffset.x,
+      z: p.z - leanOffset.z,
+      yaw: eye.rotation.y,
+      crouch: clamp((1.62 - p.y) / 0.79, 0, 1),
+      lean: (Math.sign(lean) * leanOffset.length()) / 0.35,
+      shield: lo,
+      shieldSide: shieldAside,
+    })
+  }
+  // Blind fire: the gun goes round the corner or over the top, your head stays behind it.
+  function peekPoint(side) {
+    const y = eye.rotation.y,
+      ahead = V(-Math.sin(y), 0, -Math.cos(y)).multiplyScalar(0.35)
+    const q = side
+      ? p.clone().add(V(Math.cos(y) * side * 0.6, -0.12, -Math.sin(y) * side * 0.6))
+      : p.clone().add(V(0, 0.45, 0))
+    const way = q.clone().sub(p),
+      len = way.length()
+    if (ray(p, way.normalize(), len) < len - 0.02) return null
+    return ray(q, ahead.clone().normalize(), 0.35) < 0.34 ? q : q.add(ahead)
+  }
+  function pickPeek() {
+    const held = +down('KeyX') - down('KeyZ')
+    if (held) return held
+    const way = V(-Math.sin(eye.rotation.y), 0, -Math.cos(eye.rotation.y))
+    const open = (side) => {
+      const q = peekPoint(side)
+      return q ? ray(q, way, 12) : -1
+    }
+    const [left, over, right] = [-1, 0, 1].map(open)
+    if (p.y < 1.2 && over >= Math.max(left, right)) return 0
+    return left > right + 0.3 ? -1 : 1
+  }
+  const bleed = (at, way, force) => {
+    fieldFX.blood(at, way, force)
+    fieldBlood.drop(at.x + way.x * 0.5 + rng() * 0.4 - 0.2, at.z + way.z * 0.5 + rng() * 0.4 - 0.2, 0.3 + rng() * 0.4)
+  }
   function shoot() {
-    const d = eye.getWorldDirection(V())
-    let len = Math.min(ray(p, d, 92), d.y < 0 ? -p.y / d.y : Infinity),
-      victim = null
+    const kit = arms[slot],
+      hurtArms = officer.body.armsOut
+    const from = (peek > 0.6 && peekPoint(peekSide)) || p
+    const straight = eye.getWorldDirection(V())
+    // Steady and aimed, it goes where you point it. From the hip, on the move or hurt, it doesn't.
+    const loose =
+      kit.spread * (1 - aim) * (p.y < 1.2 ? 0.7 : 1) +
+      0.012 * Math.min(1, Math.hypot(vx, vz) / 5) * (1 - 0.4 * aim) +
+      (officer.stun > 0 ? 0.05 : 0) +
+      0.07 * peek +
+      0.01 * hurtArms +
+      (officer.lo.shield && slot === 0 ? 0.01 : 0)
+    const j = CQB.util.jitterDir(straight, loose),
+      d = V(j.x, j.y, j.z)
+    let len = Math.min(ray(from, d, 92), d.y < 0 ? -from.y / d.y : Infinity),
+      victim = null,
+      struck = null
     for (const a of squad) {
       if (!a.g.visible) continue
-      for (const h of [0.37, 0.81, 1.25, 1.64]) {
-        const v = a.p
-            .clone()
-            .add(V(0, h, 0))
-            .sub(p),
-          along = v.dot(d)
-        const radius = (h > 1.4 ? 0.29 : 0.41) + along * [0.013, 0.006, 0.001][level]
-        if (along > 0 && along < len && v.lengthSq() - along * along < radius * radius) {
-          victim = a
-          len = along
-        }
-      }
+      const box = figure(a),
+        slack = dist(a.p, p) * [0.007, 0.003, 0][level]
+      box.head.r += slack * 0.6
+      box.torso.r += slack
+      box.legs.r += slack
+      const h = rayVsHitbox(from, d, len, box)
+      if (!h) continue
+      victim = a
+      struck = h
+      len = h.t
     }
     mag--
-    cd = sniper ? 0.96 : 0.113 + (down('Fire') && !press('Fire') ? Math.max(-0.06, cd) : 0)
+    cd = kit.cd + (kit.auto && down('Fire') && !press('Fire') ? Math.max(-0.06, cd) : 0)
     trigger = 0
     recoil = 0.95
     if (sniper) {
       ops.noise(0.62, 1250, 0.74)
       ops.sound(104, 0.36, 0.43)
     }
-    ops.noise(0.06, 5100 + rng() * 900, 0.54)
-    ops.noise(0.31, 780 + rng() * 220, 0.42)
-    ops.sound(135 + rng() * 22, 0.18, 0.28)
-    const origin = muzzle.getWorldPosition(V()),
-      end = p.clone().addScaledVector(d, len)
+    heard.gunshot(slot === 2 ? 'glock' : 'm4', null)
+    officer.earDose(sniper ? 1.5 : slot === 2 ? 0.7 : 1)
+    officer.addStress(0.03)
+    for (const m of mates) m.seen += 0.4
+    const origin = peek > 0.6 ? from.clone() : muzzle.getWorldPosition(V()),
+      end = from.clone().addScaledVector(d, len)
     trails.fire(origin, end)
     fieldFX.shot(origin, len < 92 ? end : null, !!victim)
     kickView()
-    const impulse = (sniper ? 2.3 : 1) * (0.013 - aim * 0.006) * (0.82 + rng() * 0.32)
+    const impulse =
+      (sniper ? 2.3 : slot === 2 ? 1.5 : 1) *
+      (0.013 - aim * 0.006) *
+      (0.82 + rng() * 0.32) *
+      (1 + 0.35 * hurtArms + 0.8 * peek)
     climb += impulse
     eye.rotation.x += impulse
+    eye.rotation.y += (rng() - 0.58) * impulse * 0.55
+    // Rounds passing close keep heads down.
+    for (const a of squad)
+      if (a !== victim && fighting(a) && passing(from, d, len, V(a.p.x, 1.4, a.p.z)) < 1.1)
+        a.pressed = Math.min(1, a.pressed + 0.3)
     if (victim) {
-      victim.flinch = 1
-      victim.hp = Math.max(0, victim.hp - (sniper ? 4 : 1))
-      hit = 0.14
-      if (victim.hp === 0) {
-        victim.g.visible = false
-        count++
-        hit = 0.23
-        ops.sound(550, 0.21, 0.15)
+      hit = wound(victim, struck, kit.cal, d, end) ? 0.23 : 0.14
+      const near = len
+      if (near < 3 && !victim.lastStopped) fieldLens.splatter(1 + Math.floor(rng() * 4), 0.5, 0.45, 0.35)
+    }
+    if (mag && rng() < officer.jamChance(kit)) jam = true
+  }
+  // Closest a round comes to a point.
+  function passing(from, d, len, q) {
+    const v = q.clone().sub(from),
+      along = clamp(v.dot(d), 0, len)
+    return v.addScaledVector(d, -along).length()
+  }
+  // Puts a round into a raider. True if it finished him.
+  function wound(a, struck, cal, d, at) {
+    const gaveUp = a.state !== 'fight',
+      res = a.vitals.hit({ ...struck, cal }, rng)
+    a.flinch = 1
+    a.lastStopped = res.stopped
+    a.met = true
+    heard.impact(at, 'body')
+    if (res.stopped) {
+      a.stun = Math.max(a.stun, 0.3 + res.shock * 0.5)
+      a.nerve += 0.1
+      return false
+    }
+    bleed(at, d, 1)
+    if (res.dead) {
+      kill(a, d)
+      if (gaveUp) fieldSupplies.tell('He had already surrendered', 3)
+      return true
+    }
+    a.stun = Math.max(a.stun, 0.6)
+    a.nerve += 0.25
+    // Being shot is often enough on its own.
+    const quits = rng() < { leg: 0.5, arm: 0.35 }[res.zone] || (res.zone === 'abdomen' && rng() < 0.5)
+    if (!gaveUp && (quits || a.vitals.hp < 25)) surrender(a, true)
+    else if (rng() < 0.6) heard.voice('hurt', 'm', a.p, { who: squad.indexOf(a) })
+    return false
+  }
+  function kill(a, d) {
+    const y = a.g.rotation.y
+    heard.hush(squad.indexOf(a))
+    bareHands(a, false)
+    lay(createInfantry.fall(a, Math.sin(y) * d.x + Math.cos(y) * d.z > 0))
+    fieldBlood.drop(a.p.x + d.x * 0.6, a.p.z + d.z * 0.6, 1.1 + rng() * 0.7)
+    a.g.visible = false
+    a.state = 'dead'
+    count++
+    ops.sound(550, 0.21, 0.15)
+  }
+  function surrender(a, hurt = false) {
+    a.state = 'quit'
+    a.tired = 0
+    a.burst = a.blink = 0
+    a.flash.visible = false
+    bareHands(a, true)
+    const gun = createInfantry.weapon('rifle')
+    gun.position.set(a.p.x + Math.sin(a.g.rotation.y) * 0.8, 0.05, a.p.z + Math.cos(a.g.rotation.y) * 0.8)
+    gun.rotation.set(0, rng() * 7, Math.PI / 2)
+    world.add(gun)
+    a.rifle = gun
+    lay({ g: gun, update() {} })
+    heard.voice(hurt ? 'hurt' : 'surrender', 'm', a.p, { who: squad.indexOf(a) })
+    fieldSupplies.tell('Surrendering   /   Hold E beside him to restrain', 3)
+  }
+  // On his knees, hands up, or behind his back once he's cuffed.
+  const wrist = V(),
+    elbow = V()
+  function kneel(a, dt, cuffed = false) {
+    a.age += dt
+    a.animate(0, a.age, { hit: a.flinch })
+    a.flinch *= Math.exp(-dt * 12)
+    a.hips.position.y = 0.475
+    for (let i = 0; i < 2; i++) {
+      const s = i ? 1 : -1
+      a.legs[i].rotation.set(-0.06, 0, s * 0.09)
+      a.calves[i].rotation.x = 1.52
+      a.feet[i].rotation.set(0.75, 0, 0)
+      if (cuffed) CQB.people.reach(a.free, i, wrist.set(s * 0.05, 0.13, -0.2), elbow.set(s, -0.75, -0.8))
+      else CQB.people.reach(a.free, i, wrist.set(s * 0.29, 0.83, 0.1), elbow.set(s, -0.75, 0.05))
+    }
+    a.body.rotation.set(0.07 + 0.012 * Math.sin(a.age * 5), 0, 0)
+    a.head.rotation.set(cuffed ? 0.38 : 0.05, 0, 0)
+  }
+  function restrain(a) {
+    kneel(a, 0, true)
+    a.g.updateMatrixWorld(true)
+    const g = a.g.clone()
+    world.add(g)
+    fallen.unshift({ g, update() {} })
+    a.g.visible = false
+    a.state = 'held'
+    detained++
+    heard.click(a.p, 1900, 0.5)
+    heard.voice('police_secure', 'm', null)
+    fieldSupplies.tell('Restrained', 2)
+  }
+  // Shout at them. Stunned, wounded or outnumbered men listen; heavies mostly don't.
+  function shout() {
+    shoutCd = 1.5
+    heard.voice('police', 'm', null)
+    const way = eye.getWorldDirection(V())
+    for (const a of squad) {
+      if (!fighting(a)) continue
+      const v = V(a.p.x, 1.4, a.p.z).sub(p),
+        r = v.length()
+      v.divideScalar(r)
+      if (r > 16 || ray(p, v, r) < r - 0.05) continue
+      let chance = [0.3, 0.2, 0.06][a.role] * [1.3, 1, 0.8][level] + a.nerve
+      if (a.stun > 0.5) chance *= 2.2
+      if (a.vitals.hp < 70) chance *= 1.5
+      if (a.pressed > 0.6) chance *= 1.3
+      if (v.dot(way) > 0.985) chance *= 1.5
+      if (r > 9) chance *= 0.6
+      if (rng() < chance) surrender(a)
+      else {
+        a.nerve += 0.12
+        if (rng() < 0.5) heard.voice('refuse', 'm', a.p, { who: squad.indexOf(a) })
       }
     }
   }
+  // Eyes from the flash, ears and balance from the bang. Facing away saves your sight, not your hearing.
+  function burst(at) {
+    const effect = (q, way, range) => {
+      const v = at.clone().sub(q),
+        r = v.length()
+      v.divideScalar(r || 1)
+      const seen = ray(q, v, r) >= r - 0.1
+      const veil = fieldSupplies.blocks(q, at) ? 0.4 : 1
+      return { r, eyes: seen ? clamp(1 - r / range, 0, 1) * (v.dot(way) > 0.2 ? 1 : 0.3) * veil : 0, seen }
+    }
+    if (officer.alive) {
+      const { r, eyes, seen } = effect(p, eye.getWorldDirection(V()), 17)
+      const blast = clamp(1 - r / 13, 0, 1) * (seen ? 1 : 0.5)
+      fieldLens.flash(eyes, at, eye)
+      if (eyes > 0.02 || blast > 0.02) officer.flashbang(eyes, blast, r)
+      if (eyes > 0.3) aim = 0
+    }
+    for (const a of squad) {
+      if (!fighting(a)) continue
+      const y = a.g.rotation.y,
+        { r, seen } = effect(V(a.p.x, 1.6, a.p.z), V(Math.sin(y), 0, Math.cos(y)), 12)
+      if (r > 12 || !seen) continue
+      a.stun = Math.max(a.stun, 2 + 4.5 * (1 - r / 12))
+      a.seen = 0
+      a.flinch = 1
+      a.nerve += 0.15
+      if (rng() < 0.5) heard.voice('hurt', 'm', a.p, { who: squad.indexOf(a) })
+    }
+  }
+  function throwBang() {
+    bangs--
+    const d = eye.getWorldDirection(V()),
+      power = officer.fumbles('Fumbled the throw') ? 3 : 12
+    fieldBangs.toss(
+      p.clone().addScaledVector(d, 0.4).add(V(0, -0.1, 0)),
+      d.multiplyScalar(power).add(V(vx, 2.4, vz)),
+      1.6,
+    )
+    heard.click(null, 2200, 0.3)
+  }
+  // He lobs one at where you are, so keep moving or look away.
+  function bangAtYou(a) {
+    a.bangs--
+    bangCool = [28, 18, 12][level]
+    const from = V(a.p.x, 1.6, a.p.z),
+      t = 1.15,
+      to = p.clone().add(V(rng() * 3 - 1.5, 0, rng() * 3 - 1.5))
+    fieldBangs.toss(from, V((to.x - from.x) / t, (0.2 - from.y + 4.9 * t * t) / t, (to.z - from.z) / t), 1.75)
+    heard.voice('threat', 'm', a.p, { who: squad.indexOf(a) })
+    warning = 'Flashbang! Look away!'
+    alertUntil = clock + 1.7
+    ops.sound(960, 0.18, 0.2)
+  }
+  // One raider round, followed from the muzzle to whatever it meets.
+  function incoming(a, source, foe) {
+    const me = foe === officer,
+      chest = me ? p.clone().add(V(0, -0.36, 0)) : V(foe.p.x, 1.25, foe.p.z),
+      head = me ? p.clone() : V(foe.p.x, 1.6, foe.p.z)
+    const way = chest.clone().sub(source),
+      r = way.length()
+    if (ray(source, way.divideScalar(r), r) < r - 0.1) way.copy(head).sub(source).normalize()
+    // Aim settles the longer he can see you, and falls apart when he's hurt or under fire.
+    const pace = me ? Math.hypot(vx, vz) : 1.5
+    const spread =
+      [0.125, 0.092, 0.07][level] *
+      (1.2 - 0.55 * Math.min(1, a.seen / 4)) *
+      (1 + 0.09 * pace) *
+      (1 + a.pressed) *
+      (1 + 0.8 * a.vitals.armsOut) *
+      (a.met ? 1 : 1.7)
+    const j = CQB.util.jitterDir(way, spread, rng),
+      d = V(j.x, j.y, j.z)
+    let len = Math.min(ray(source, d, 80), d.y < 0 ? -source.y / d.y : Infinity),
+      struck = null,
+      who = null
+    const boxes = mates.filter((m) => m.g.visible).map((m) => [m, figure(m)])
+    if (officer.alive) boxes.push([officer, myBox()])
+    for (const [one, box] of boxes) {
+      let h = rayVsHitbox(source, d, len, box)
+      if (h?.zone === 'shield' && rng() >= stopChance(SHIELDS[h.shield].level, CALIBERS['7.62'].pen))
+        h = rayVsHitbox(source, d, len, box, true)
+      if (h) {
+        struck = h
+        who = one
+        len = h.t
+      }
+    }
+    const end = source.clone().addScaledVector(d, len)
+    trails.fire(source, end, true)
+    heard.gunshot('rifle', source)
+    a.blink = 0.06
+    if (who === officer) {
+      if (struck.zone === 'shield') {
+        officer.shock = Math.min(1, officer.shock + 0.12)
+        officer.shake = Math.max(officer.shake, 0.01)
+        officer.addStress(0.1)
+        shieldJolt = 1
+        heard.shieldHit(null)
+      } else officer.takeHit({ ...struck, cal: '7.62' })
+      regen = 6
+      return
+    }
+    if (who) {
+      const res = who.vitals.hit({ ...struck, cal: '7.62' }, rng)
+      who.flinch = 1
+      if (!res.stopped) bleed(end, d, 1)
+      if (res.dead) {
+        const y = who.g.rotation.y
+        lay(createInfantry.fall(who, Math.sin(y) * d.x + Math.cos(y) * d.z > 0))
+        who.g.visible = false
+        warning = who.name + ' is down'
+        alertUntil = clock + 3
+      }
+    }
+    const miss = passing(source, d, len, p)
+    if (miss < 1.2 && officer.alive) {
+      heard.crack(end.clone().lerp(p, 0.8))
+      officer.nearMiss(1 - miss / 1.4)
+    }
+  }
   function actors(dt) {
+    bangCool -= dt
     for (const a of squad) {
       if (!a.g.visible) continue
+      if (a.state === 'quit') {
+        kneel(a, dt)
+        // A few only pretend, and pick the rifle back up if nobody keeps an eye on them.
+        const near = dist(p, a.p)
+        const watched = near < 14 && Math.abs(angle(Math.atan2(p.x - a.p.x, p.z - a.p.z) - eye.rotation.y)) < 0.9
+        a.tired = watched ? 0 : a.tired + dt
+        if (a.fake && a.tired > 5) {
+          a.state = 'fight'
+          a.fake = false
+          a.rifle?.removeFromParent()
+          bareHands(a, false)
+          a.cool = 0.7
+          a.seen = 0
+          warning = 'He’s going for his rifle!'
+          alertUntil = clock + 2.5
+        }
+        continue
+      }
+      if (a.vitals.update(dt)) {
+        kill(a, V(0, 0, 1))
+        continue
+      }
       a.age += dt
       a.cool -= dt
       a.blink -= dt
+      a.lost += dt
+      a.stun = Math.max(0, a.stun - dt)
+      a.pressed = Math.max(0, a.pressed - dt * 0.35)
+      const source = a.p.clone().add(V(0, 1.31 - 0.5 * a.crouch, 0))
       const truckTarget = variant && a.role === 1 && dist(p, a.p) > 9
-      const goal = truckTarget ? truck.position.clone().add(V(0, 1.28, 0)) : p
-      const source = a.p.clone().add(V(0, 1.31, 0))
+      // Whoever is closest, unless someone in the team gives him an easier shot.
+      let foe = officer,
+        goal = p
+      if (truckTarget) goal = truck.position.clone().add(V(0, 1.28, 0))
+      else
+        for (const m of mates)
+          if (m.g.visible && dist(m.p, a.p) < dist(goal, a.p) * 0.85) {
+            foe = m
+            goal = V(m.p.x, 1.45, m.p.z)
+          }
       const offset = goal.clone().sub(source)
       const r = offset.length()
       offset.normalize()
       const obscured = fieldSupplies.blocks(source, goal)
       const clear = !obscured && r < 42 && ray(source, offset, r) >= r - (truckTarget ? 4.7 : 0.05)
-      a.seen = clear ? a.seen + dt : 0
-      const stride = (a.role === 1 ? 3.64 : a.role === 2 ? 1.66 : 2.6) * [0.77, 1, 1.27][level]
+      const dazed = a.stun > 0
+      a.seen = clear && !dazed ? a.seen + dt : 0
+      if (clear) a.lost = 0
+      const lame = a.vitals.legsOut > 0
+      // Anyone busy with the truck stays on his feet, so he can be reached.
+      a.crouch = step(a.crouch, lame || (a.pressed > 0.65 && !truckTarget) ? 1 : 0, 8, dt)
+      const stride =
+        (a.role === 1 ? 3.64 : a.role === 2 ? 1.66 : 2.6) *
+        [0.77, 1, 1.27][level] *
+        (dazed ? 0.12 : 1) *
+        (lame ? 0.25 : 1 - 0.45 * a.crouch)
       const advance = clear ? clamp((r - (a.role === 1 ? 6 : 15)) * 0.25, -0.71, 1) : 1
       const side = obscured ? a.side * 1.2 : clear ? a.side * Math.sin(a.age * 1.7) * 0.86 : 0
       let vx = (offset.x * advance - offset.z * side) * dt * stride,
@@ -860,7 +1361,7 @@ const groundMode = (() => {
       }
       const q = a.p.clone()
       move(a.p, vx, vz)
-      if (dist(q, a.p) < 0.005 && !clear) {
+      if (dist(q, a.p) < 0.005 && !clear && !dazed) {
         // Sidestep the obstruction towards the open lane instead of firing through it.
         const side = Math.abs(a.p.x) > 2 ? -Math.sign(a.p.x) : a.side
         move(a.p, side * stride * dt, 0)
@@ -869,39 +1370,152 @@ const groundMode = (() => {
       const speedX = (a.p.x - q.x) / Math.max(0.001, dt),
         speedZ = (a.p.z - q.z) / Math.max(0.001, dt)
       const walk = Math.hypot(speedX, speedZ) > 0.15 ? Math.sin(a.age * 10) * 0.51 : 0
-      const desired = Math.atan2(offset.x, offset.z),
-        delta = desired - a.g.rotation.y
-      a.g.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-dt * 12))
-      if (a.seen > [1.33, 0.89, 0.53][level] && a.cool <= 0 && clock > 2.3) {
-        const chance = [0.39, 0.56, 0.73][level] * (r > 27 ? 0.7 : 1)
-        const accurate = rng() < chance
-        const end = goal.clone()
-        if (!accurate) end.add(V(rng() * 3 - 1.5, 1.42, 0))
-        trails.fire(source, end, true)
-        a.blink = 0.087
-        ops.noise(0.17, 1280, 0.18)
-        a.cool = [2.26, 1.63, 1.07][level] * (0.82 + rng() * 0.37)
-        if (accurate) {
-          if (truckTarget) truckHP -= [4, 6, 9][level]
-          else {
-            hp -= [6, 9, 13][level]
-            dam = 0.54
-            regen = 4
-            ops.sound(98, 0.19, 0.25)
-          }
+      const desired = Math.atan2(offset.x, offset.z)
+      a.g.rotation.y += angle(desired - a.g.rotation.y) * (1 - Math.exp(-dt * (dazed ? 0.6 : 12)))
+      if (
+        a.bangs &&
+        foe === officer &&
+        !truckTarget &&
+        bangCool <= 0 &&
+        !dazed &&
+        a.lost < 4 &&
+        r > 8 &&
+        r < 19 &&
+        officer.alive &&
+        (a.lost > 0.5 || a.seen > 1.5)
+      )
+        bangAtYou(a)
+      else if (clear && a.seen > [1.33, 0.89, 0.53][level] && a.cool <= 0 && clock > 2.3) {
+        if (truckTarget) {
+          trails.fire(source, goal, true)
+          heard.gunshot('rifle', source)
+          a.blink = 0.087
+          if (rng() < [0.39, 0.56, 0.73][level]) truckHP -= [2, 3.2, 5][level]
+          a.cool = [2.26, 1.63, 1.07][level] * (0.82 + rng() * 0.37)
+        } else {
+          if (!a.burst) a.burst = 1 + Math.floor(rng() * 3)
+          incoming(a, source, foe)
+          a.burst--
+          a.cool = a.burst ? 0.11 : [2.1, 1.5, 1][level] * (0.75 + rng() * 0.5) * (1 + a.pressed)
+          if (!a.burst) a.met = true
         }
-      }
+      } else if (!clear) a.burst = 0
       a.flash.visible = a.blink > 0
       const sin = Math.sin(a.g.rotation.y),
         cos = Math.cos(a.g.rotation.y)
       a.animate(walk, a.age, {
         forward: speedX * sin + speedZ * cos,
         side: speedX * cos - speedZ * sin,
-        aimPitch: Math.asin(clamp(offset.y, -1, 1)),
-        hit: a.flinch,
+        aimPitch: dazed ? -0.5 : Math.asin(clamp(offset.y, -1, 1)),
+        hit: Math.max(a.flinch, dazed ? 0.55 + 0.25 * Math.sin(a.age * 5) : 0),
+        crouch: a.crouch,
       })
       a.flinch *= Math.exp(-dt * 12)
     }
+  }
+  // Two officers: they keep off your shoulders, shoot what they can see and wait where you leave them.
+  function team(dt) {
+    mates.forEach((m, i) => {
+      if (!m.g.visible) return
+      if (m.vitals.update(dt)) {
+        lay(createInfantry.fall(m, true))
+        m.g.visible = false
+        return
+      }
+      m.age += dt
+      m.cool -= dt
+      m.blink -= dt
+      const y = eye.rotation.y,
+        s = i ? 1 : -1
+      const goal =
+        order === 'follow'
+          ? V(p.x + Math.cos(y) * s * 1.7 + Math.sin(y) * 1.9, 0, p.z - Math.sin(y) * s * 1.7 + Math.cos(y) * 1.9)
+          : order === 'move'
+            ? V(post.x + s * 0.9, 0, post.z)
+            : m.p
+      const source = V(m.p.x, 1.4, m.p.z)
+      let foe = null,
+        range = 38
+      for (const a of squad) {
+        if (!fighting(a)) continue
+        const v = V(a.p.x, 1.25 - 0.4 * a.crouch, a.p.z).sub(source),
+          r = v.length()
+        if (r < range && !fieldSupplies.blocks(source, a.p) && ray(source, v.divideScalar(r), r) > r - 0.05) {
+          foe = a
+          range = r
+        }
+      }
+      m.seen = foe ? m.seen + dt : 0
+      const gap = dist(goal, m.p),
+        far = gap > 0.5 ? Math.min(gap * 2.2, foe && gap < 6 ? 1.6 : 6.6) * (m.vitals.legsOut ? 0.4 : 1) : 0
+      const q = m.p.clone()
+      if (far) {
+        const wx = ((goal.x - m.p.x) / gap) * far * dt,
+          wz = ((goal.z - m.p.z) / gap) * far * dt
+        move(m.p, wx, wz)
+        if (dist(q, m.p) < far * dt * 0.3) {
+          move(m.p, -Math.sign(m.p.x || 1) * far * dt * 0.8, 0)
+          if (dist(q, m.p) < 0.004) move(m.p, 0, -Math.sign(q.z - goal.z) * far * dt)
+        }
+      }
+      // Never in your way: squeeze past.
+      for (const o of [V(p.x, 0, p.z), mates[1 - i].g.visible && mates[1 - i].p]) {
+        if (!o) continue
+        const span = dist(o, m.p)
+        if (span < 0.75) move(m.p, ((m.p.x - o.x) / (span || 1)) * dt * 2, ((m.p.z - o.z) / (span || 1)) * dt * 2)
+      }
+      const sx = (m.p.x - q.x) / Math.max(0.001, dt),
+        sz = (m.p.z - q.z) / Math.max(0.001, dt)
+      const face = foe
+        ? Math.atan2(foe.p.x - m.p.x, foe.p.z - m.p.z)
+        : Math.hypot(sx, sz) > 1
+          ? Math.atan2(sx, sz)
+          : y + Math.PI + s * 0.5
+      m.g.rotation.y += angle(face - m.g.rotation.y) * (1 - Math.exp(-dt * 10))
+      const d = foe && V(foe.p.x, 1.25 - 0.4 * foe.crouch, foe.p.z).sub(source).normalize()
+      const safe = !d || passing(source, d, range, p) > 0.6
+      if (foe && safe && m.seen > 0.55 && m.cool <= 0) {
+        const j = CQB.util.jitterDir(d, 0.034 * (1 + 0.8 * m.vitals.armsOut), rng),
+          w = V(j.x, j.y, j.z)
+        const h = rayVsHitbox(source, w, ray(source, w, 60), figure(foe))
+        const end = source.clone().addScaledVector(w, h ? h.t : ray(source, w, 60))
+        trails.fire(source, end)
+        heard.gunshot('m4', source)
+        m.blink = 0.06
+        m.cool = rng() < 0.4 ? 0.9 + rng() * 0.6 : 0.24
+        foe.pressed = Math.min(1, foe.pressed + 0.15)
+        if (h) wound(foe, h, '5.56', w, end)
+      }
+      m.flash.visible = m.blink > 0
+      const sin = Math.sin(m.g.rotation.y),
+        cos = Math.cos(m.g.rotation.y)
+      m.crouch = step(m.crouch, order === 'hold' && !far ? 0.8 : 0, 7, dt)
+      m.animate(Math.hypot(sx, sz) > 0.15 ? 1 : 0, m.age, {
+        forward: sx * sin + sz * cos,
+        side: sx * cos - sz * sin,
+        aimPitch: 0,
+        hit: m.flinch,
+        crouch: m.crouch,
+      })
+      m.flinch *= Math.exp(-dt * 12)
+    })
+  }
+  function carryShield(dt, busy) {
+    const kind = officer.lo.shield
+    if (!kind) return
+    const s = shields[kind],
+      away = sprinting || busy || slot === 1
+    shieldUp = step(shieldUp, away ? 0 : shieldAside ? 0.45 : 1, 7, dt)
+    shieldJolt *= Math.exp(-dt * 11)
+    const low = 1 - shieldUp,
+      swing = Math.sin(bob) * 0.008
+    s.group.position.set(
+      -s.winX - 0.19 - 0.1 * aim - 0.34 * low + swing,
+      -0.03 - s.winY - 0.5 * low + Math.abs(swing) - wobble.x * 0.4,
+      -0.62 + 0.05 * shieldJolt,
+    )
+    s.group.rotation.set(-0.05 * shieldJolt, 0.6 * low, 0.08 * low)
+    s.group.visible = shieldUp > 0.03
   }
 
   function screen(label, q, text, marker = false) {
@@ -913,7 +1527,7 @@ const groundMode = (() => {
       }
       v.x = v.x < 0 ? -2 : 2
       v.y = 0
-    } else v.applyMatrix4(eye.projectionMatrix)
+    } else fieldLens.place(v.applyMatrix4(eye.projectionMatrix))
     label.hidden = false
     label.style.left = clamp(50 + v.x * 50, 10, 90) + '%'
     label.style.top = clamp(50 - v.y * 50, 24, 75) + '%'
@@ -921,21 +1535,21 @@ const groundMode = (() => {
   }
   function end(win, reason) {
     if (variant) story.report(truckHP)
-    if (mode === 9) story.report(hp)
+    if (mode === 9) story.report(officer.hp)
     ended = true
     ops.finish(
       win,
-      reason + '  /  ' + count + ' contacts cleared  /  ' + fieldSupplies.collected + ' of 3 cases',
+      reason + '  /  ' + count + ' contacts down  /  ' + (detained ? detained + ' detained  /  ' : '') + 'peak ' + Math.round(officer.peakHr) + ' bpm  /  ' + fieldSupplies.collected + ' of 3 cases',
     )
   }
   function supply() {
-    ammo = [
-      [30, 120],
-      [5, 15],
-    ]
-    ;[mag, stock] = ammo[Number(sniper)]
-    load = 0
-    hp = Math.min(100, hp + 32)
+    ammo = fullAmmo()
+    ;[mag, stock] = ammo[slot]
+    load = clearing = 0
+    jam = false
+    officer.patch(32)
+    bangs = Math.min(4, bangs + 1)
+    dressings = Math.min(4, dressings + 1)
     ops.sound(720, 0.36, 0.19)
   }
   function objectives(dt) {
@@ -954,7 +1568,7 @@ const groundMode = (() => {
       q = station.p
       label = station.name
       const close = dist(p, q) < 3.4
-      const danger = squad.some((a) => a.g.visible && dist(q, a.p) < 12)
+      const danger = squad.some((a) => fighting(a) && dist(q, a.p) < 12)
       goal = pending.length
         ? 'Restore deck systems   /   ' + (2 - pending.length) + ' of 2'
         : mode === 9
@@ -984,7 +1598,12 @@ const groundMode = (() => {
           }
         } else if (mode === 9) return end(true, 'Bridge captured. Flight deck secured.')
         else {
-          for (const a of squad) a.g.visible = false
+          for (const a of [...squad, ...mates]) a.g.visible = false
+          for (const k in shields) shields[k].group.visible = false
+          torch.intensity = 0
+          inFight = false
+          status.hidden = true
+          clearFallen()
           trails.reset()
           gun.visible = false
           guidePath.hide()
@@ -1061,7 +1680,7 @@ const groundMode = (() => {
       label = 'RELIEF  ' + Math.ceil(Math.max(0, truckHP)) + '%'
       const close = dist(p, truck.position) < 13
       goal = 'Escort  •  Checkpoint ' + (phase + 1) + ' / 3'
-      const danger = squad.some((a) => a.g.visible && dist(a.p, truck.position) < 17)
+      const danger = squad.some((a) => fighting(a) && dist(a.p, truck.position) < 17)
       const halted = truck.position.z <= stops[phase]
       const laneBlocked = Math.abs(p.x) < 2.1 && p.z < truck.position.z && truck.position.z - p.z < 5.1
       tip = !close
@@ -1104,7 +1723,7 @@ const groundMode = (() => {
       p,
       yaw: eye.rotation.y,
       obstacles,
-      squad,
+      squad: squad.filter(fighting),
       scan,
       goal: q,
       truck: variant ? truck : null,
@@ -1117,8 +1736,17 @@ const groundMode = (() => {
       const angle = Math.atan2(Math.sin(bearing), Math.cos(bearing))
       if (Math.abs(angle) > 1.13) tip = (angle > 0 ? 'Turn left' : 'Turn right') + '   /   ' + label
     }
+    if (captive) tip = 'E  /  Hold to restrain' + (cuffT > 0 ? '   ' + Math.round((cuffT / 1.4) * 100) + '%' : '')
     messages.textContent =
-      load > 0
+      officer.dyingT >= 0
+        ? "You're going down"
+        : aidT > 0
+        ? 'Tourniquet   ' + Math.round((aidT / 2.8) * 100) + '%'
+        : clearing > 0
+        ? 'Clearing the jam'
+        : jam
+        ? 'J  /  Clear the jam'
+        : load > 0
         ? 'Reloading'
         : sniper && !mag && !stock
           ? '1  /  Switch to rifle'
@@ -1130,26 +1758,54 @@ const groundMode = (() => {
     ops.hud({
       objective: goal,
       tip,
-      health: hp,
-      weapon: sniper ? 'Northstar   /   1 Rifle' : 'AR–12   /   2 Sniper',
+      health: officer.hp,
+      weapon: arms[slot].name + (slot === 0 && semi ? ' semi' : '') + '   /   ' + ['2 Sniper  3 Pistol', '1 Rifle  3 Pistol', '1 Rifle  2 Sniper'][slot],
       ammo: mag + ' / ' + stock,
       extra: charge > 0 ? 'Scan  ' + Math.ceil(charge) + ' s' : 'Q  /  Pulse ready',
       damage: dam,
     })
+    const team = mates.filter((m) => m.g.visible)
+    const lines = [
+      Math.round(officer.hr) + ' BPM',
+      officer.report,
+      bangs + ' FLASHBANG  /  B      ' + dressings + ' TOURNIQUET  /  H',
+      fieldKit.team === 'pair'
+        ? team.length
+          ? team.map((m) => m.name + (m.vitals.hp < 60 ? ' hurt' : '')).join(', ') +
+            { follow: ' on you', hold: ' holding', move: ' moving up' }[order]
+          : 'Team down'
+        : '',
+    ]
+    const text = lines.filter(Boolean).join('\n')
+    if (status.textContent !== text) status.textContent = text
+    status.classList.toggle('hurt', !!officer.report)
   }
   function update(dt) {
     if (ended) return
     clock += dt
+    frameTime = dt
     if (onDeck() && carrier.helm) {
       carrier.navigate(dt, eye, (q, name) => screen(target, q, name, true), end)
       if (!ended) draw(clock)
       return
     }
     p.sub(leanOffset)
-    if (press('Digit1')) equip(0)
-    if (press('Digit2')) equip(1)
+    // The tremor and sway from last frame are taken off before you aim, and put back after.
+    eye.rotation.x -= wobble.x
+    eye.rotation.y -= wobble.y
+    const wasAlive = officer.alive
+    officer.tick(dt, breath)
+    if (!officer.alive) return dying(dt, wasAlive)
+    const going = officer.dyingT >= 0,
+      legs = officer.body.legsOut,
+      hurtArms = officer.body.armsOut,
+      stunned = officer.stun > 0,
+      busy = aidT > 0 || cuffT > 0
+    for (let i = 0; i < 3; i++) if (press('Digit' + (i + 1))) equip(i)
     cd = Math.max(-dt, cd - dt)
-    trigger = press('Fire') ? 0.125 : trigger - dt
+    // Sprinting, the rifle is down: a press made then goes off as soon as it is level again.
+    raise = Math.max(0, raise - dt)
+    trigger = press('Fire') ? 0.125 + (sprinting ? 0.2 : raise) : trigger - dt
     const recover = climb * (1 - Math.exp(-dt * 12))
     eye.rotation.x -= recover
     climb -= recover
@@ -1158,15 +1814,19 @@ const groundMode = (() => {
     dam = Math.max(0, dam - dt * 1.9)
     hit -= dt
     regen -= dt
-    if (regen < 0) hp = Math.min(100, hp + dt * [11, 7, 3][level])
+    // Bruises fade. Holes don't, until somebody closes them.
+    const mend = 100 - 12 * (legs + hurtArms)
+    if (regen < 0 && !going && !officer.body.bleed && officer.hp < mend)
+      officer.body.hp = Math.min(mend, officer.hp + dt * [5, 2.5, 1][level])
+    dam = Math.max(dam, officer.takeDamage())
     if (press('KeyQ') && charge <= 0) {
       scan = 4
       charge = 12
       ops.sound(1040, 0.44, 0.15)
     }
     const axis = (a, b) => +down(a) - down(b)
-    aim = step(aim, down('Aim') && load <= 0 ? 1 : 0, sniper ? 11 : 16, dt)
-    const sens = 0.0022 * (1 - (sniper ? 0.82 : 0.48) * aim)
+    aim = step(aim, down('Aim') && load <= 0 && clearing <= 0 && !busy && peek < 0.1 ? 1 : 0, (sniper ? 11 : 16) / (1 + 0.5 * hurtArms), dt)
+    const sens = 0.0022 * (1 - (sniper ? 0.82 : 0.48) * aim) * (stunned ? 0.5 : 1)
     const keyLook = sniper ? 1 - 0.76 * aim : 1
     eye.rotation.y += axis('ArrowLeft', 'ArrowRight') * dt * 1.85 * keyLook - ops.mouseX * sens
     eye.rotation.x = clamp(
@@ -1176,81 +1836,167 @@ const groundMode = (() => {
     )
     const x = axis('KeyD', 'KeyA'),
       z = axis('KeyS', 'KeyW'),
-      crouch = down('ControlLeft') || down('KeyC')
-    const run = !crouch && down('ShiftLeft') && !down('Aim') && !down('Fire')
-    const pace = ((crouch ? 2.2 : run ? 7.5 : 4.6) * (1 - aim * 0.45)) / Math.max(1, Math.hypot(x, z))
+      crouch = down('ControlLeft') || down('KeyC') || legs === 2 || going
+    const run =
+      !crouch &&
+      z < 0 &&
+      down('ShiftLeft') &&
+      !down('Aim') &&
+      !down('Fire') &&
+      trigger <= 0 &&
+      !legs &&
+      !stunned &&
+      !busy &&
+      officer.winded <= 0 &&
+      !officer.body.ribs &&
+      breath > (sprinting ? 0.02 : 0.2)
+    if (sprinting && !run) {
+      raise = 0.18
+      if (Math.hypot(vx, vz) > 5) plant = 1
+    }
+    sprinting = run
+    breath = clamp(breath + dt * (run ? -1 / 16 : x || z ? 1 / 12 : 1 / 7), 0, 1)
+    plant = Math.max(0, plant - dt * 3)
+    const pace =
+      ((crouch ? 2.2 : run ? 7.5 : 4.6) *
+        (1 - aim * 0.45) *
+        paceK *
+        [1, 0.55, 0.4][legs] *
+        (stunned ? 0.5 : 1) *
+        (going ? 0.3 : 1) *
+        (busy ? 0.3 : 1) *
+        (1 - 0.4 * officer.disorient)) /
+      Math.max(1, Math.hypot(x, z))
+    // With your inner ear upset the floor tilts and you drift.
+    if (officer.disorient > 0.05) eye.rotation.y += Math.sin(clock * 0.9) * 0.35 * officer.disorient * dt
     const y = eye.rotation.y
     if (p.x < 0) westTime += dt
     else eastTime += dt
-    move(
-      p,
-      (x * Math.cos(y) + z * Math.sin(y)) * pace * dt,
-      (z * Math.cos(y) - x * Math.sin(y)) * pace * dt,
-    )
+    // Weight: a sprint takes a moment to build and carries into the stop.
+    const drift = x || z ? x + Math.sin(clock * 1.3) * 0.5 * officer.disorient : 0
+    const wantX = (drift * Math.cos(y) + z * Math.sin(y)) * pace,
+      wantZ = (z * Math.cos(y) - drift * Math.sin(y)) * pace,
+      grip = run ? 6 : Math.hypot(vx, vz) > pace + 0.8 ? 7.5 : 13
+    vx = step(vx, wantX, grip, dt)
+    vz = step(vz, wantZ, grip, dt)
+    move(p, vx * dt, vz * dt)
     if (x || z) bob += dt * pace * 2.5
+    const speed = Math.hypot(vx, vz)
+    stepAcc += speed * dt
+    if (stepAcc > (run ? 2.1 : legs ? 0.8 : 1.35)) {
+      stepAcc = 0
+      heard.footstep(null, run ? 0.34 : crouch ? 0.05 : 0.16)
+      if (officer.body.bleed > 0) fieldBlood.drop(p.x + rng() * 0.3, p.z + rng() * 0.3, 0.1 + rng() * 0.2)
+    }
+    // A shot leg gives way on every other step.
+    limp += legs ? speed * dt * 2.3 : 0
+    const dip = legs ? Math.max(0, Math.sin(limp)) ** 4 * 0.09 * Math.min(1, speed) : 0
     const sway = x || z ? Math.sin(bob) * 0.013 : 0
-    p.y = step(p.y, (crouch ? 0.83 : 1.62) + sway, 15, dt)
+    p.y = step(p.y, (crouch ? 0.83 : 1.62) + sway - dip - 0.09 * Math.sin(plant * Math.PI) - (going ? 0.45 * officer.dying : 0), 15, dt)
     lean = step(lean, run ? 0 : axis('KeyX', 'KeyZ'), 13, dt)
     const side = V(Math.cos(y), 0, -Math.sin(y)).multiplyScalar(Math.sign(lean))
     const reach = Math.max(0, ray(p, side, 0.68) - 0.1)
     leanOffset.copy(side).multiplyScalar(Math.min(reach, 0.58 * Math.abs(lean)))
     p.add(leanOffset)
-    eye.rotation.z = -Math.sign(lean) * leanOffset.length() * 0.27
+    officer.wander(dt, aim, wobble)
+    if (sniper) wobble.multiplyScalar(0.45)
+    eye.rotation.x += wobble.x
+    eye.rotation.y += wobble.y
+    eye.rotation.z = -Math.sign(lean) * leanOffset.length() * 0.27 + wobble.z - dip * 0.5 + 0.35 * officer.dying
+    // A hit throws your aim.
+    const jerk = (1 - Math.exp(-22 * dt)) / 22
+    eye.rotation.x = clamp(eye.rotation.x + officer.recoilVP * jerk, -1.3, 1.3)
+    eye.rotation.y += officer.recoilVY * jerk
+    officer.recoilVP *= Math.exp(-22 * dt)
+    officer.recoilVY *= Math.exp(-22 * dt)
+    actions(dt, x || z, run, going)
     recoil *= Math.exp(-dt * 18)
     gun.position.set(
       (0.196 + sway) * (1 - aim),
       -0.217 + aim * 0.061 + sway * 0.5 - recoil * 0.018,
       -0.59 + recoil * 0.062,
     )
-    gun.rotation.set(recoil * 0.066, -0.044 * (1 - aim), load > 0 ? -0.65 : run ? -0.28 : 0)
-    animateView(dt, aim, load, recoil, run, !!(x || z))
+    gun.rotation.set(recoil * 0.066, -0.044 * (1 - aim), load > 0 ? -0.65 : run ? -0.28 : -1.4 * raise)
+    // The hands do the same work for a reload of any length, and the last part of it for a jam.
+    const work = clearing > 0 ? 1.37 * 0.38 * (clearing / clearLength) : load > 0 ? (1.37 * load) / loadLength : 0
+    animateView(dt, aim, work, recoil, run, !!(x || z))
+    if (peek > 0.01) {
+      const k = peek * peek * (3 - 2 * peek)
+      gun.position.x += 0.42 * k * peekSide
+      gun.position.y += peekSide ? 0 : 0.3 * k
+      gun.position.z -= 0.15 * k
+      gun.rotation.z -= 0.9 * k * peekSide
+    }
+    if (busy) gun.position.y -= 0.3
+    carryShield(dt, busy)
     muzzle.visible = false
     const scoped = sniper && aim > 0.75
     scope.hidden = !scoped
     gun.visible = !scoped
-    eye.fov = 69 - aim * (sniper ? 50 : 21) + (run ? 4 : 0)
+    eye.fov = fieldLens.fov(69 - aim * (sniper ? 50 : slot === 2 ? 12 : 21) + (run ? 4 : 0))
     eye.updateProjectionMatrix()
     eye.updateMatrixWorld(true)
-    if (load > 0) {
+    heard.updateListener(eye)
+    const kit = arms[slot]
+    if (clearing > 0) {
+      if ((clearing -= dt) <= 0) jam = false
+    } else if (load > 0) {
       load -= dt
       if (load <= 0) {
-        const ammo = Math.min(stock, (sniper ? 5 : 30) - mag)
-        stock -= ammo
-        mag += ammo
-        ops.sound(380, 0.13, 0.12)
+        const rounds = Math.min(stock, kit.cap - mag)
+        stock -= rounds
+        mag += rounds
+        jam = false
+        heard.mech('bolt')
       }
-    } else if ((press('KeyR') || !mag) && stock && mag < (sniper ? 5 : 30)) {
-      load = sniper ? 1.82 : 1.37
-      ops.noise(0.19, 1300, 0.11)
-    } else if ((down('Fire') || trigger > 0) && cd <= 0 && mag) shoot()
+    } else if (busy) trigger = 0
+    else if (press('KeyJ') && !run) {
+      clearing = clearLength = (jam ? 1.5 : 0.9) * (1 + 0.3 * officer.motorLoss) * (officer.fumbles('Fumbled the clearance') ? 1.6 : 1)
+      heard.mech('tap')
+      setTimeout(() => state === 'play' && heard.mech('rack'), clearing * 500)
+    } else if ((press('KeyR') || !mag) && stock && mag < kit.cap) {
+      loadLength = load =
+        ((mag ? kit.tac : kit.dry) + (officer.fumbles('Fumbled the magazine') ? 0.9 : 0)) *
+        (1 + 0.4 * hurtArms) *
+        (1 + 0.3 * officer.motorLoss)
+      heard.mech('release')
+      heard.mech('pouch')
+    } else if (cd <= 0 && raise <= 0 && ((kit.auto && !semi && down('Fire')) || trigger > 0)) {
+      if (jam || !mag) {
+        if (press('Fire')) heard.dryFire()
+        trigger = 0
+      } else shoot()
+    }
     fieldFX.update(dt)
-    if (!sniper && !mag && !stock) {
+    if (slot === 0 && !mag && !stock) {
       stock = 30
-      load = 3.5
+      loadLength = load = 3.5
     }
 
-    const kit = fieldSupplies.update(dt, p, variant ? truck : null, hp, truckHP)
-    hp = kit.hp
-    truckHP = kit.truckHP
-    if (kit.ammo) {
-      if (sniper) {
-        stock += 5
-        ammo[0][1] += kit.ammo
-      } else {
-        stock += kit.ammo
-        ammo[1][1] += 5
-      }
+    const wounded = officer.body.bleed > 0 || legs || hurtArms || officer.body.ribs
+    const health = wounded ? Math.min(99, officer.hp) : officer.hp
+    const found = fieldSupplies.update(dt, p, variant ? truck : null, going ? 100 : health, truckHP)
+    if (found.hp > health && !going) officer.patch(found.hp - health)
+    truckHP = found.truckHP
+    if (found.ammo) {
+      ammo[slot] = [mag, stock]
+      for (const [i, n] of [found.ammo, 5, 17].entries()) ammo[i][1] += n
+      ;[mag, stock] = ammo[slot]
+      bangs = Math.min(4, bangs + 1)
+      dressings = Math.min(4, dressings + 1)
     }
     actors(dt)
+    team(dt)
+    fieldBangs.update(dt)
+    for (const f of fallen) f.update(dt)
     trails.update(dt)
-    if (hp <= 0 || truckHP <= 0)
-      return end(false, hp <= 0 ? 'Team down. Use low cover to recover.' : 'Relief truck disabled.')
-    reticle.textContent = hit > 0 ? '×' : aim > 0.68 ? '' : '+'
+    if (truckHP <= 0) return end(false, 'Relief truck disabled.')
+    reticle.textContent = hit > 0 ? '×' : aim > 0.68 || peek > 0.3 || busy ? '' : '+'
     reticle.style.color = hit > 0 ? '#ff8b49' : 'white'
     squad.forEach((a, i) => {
       const tag = targets[i]
       tag.hidden = true
-      if (a.g.visible && (scan > 0 || a.blink > 0 || a.seen > 0.22)) {
+      if (fighting(a) && (scan > 0 || a.blink > 0 || a.seen > 0.22)) {
         const point = a.p.clone().add(V(0, 2.24, 0))
         screen(
           tag,
@@ -1264,7 +2010,103 @@ const groundMode = (() => {
     objectives(dt)
     if (!ended) draw(clock)
   }
+  // Everything you do with your hands that isn't shooting.
+  function actions(dt, moving, run, going) {
+    shoutCd -= dt
+    if (press('KeyT') && !officer.fumbles('Fumbled the light switch')) {
+      torch.intensity = torch.intensity ? 0 : 70
+      heard.click(null, 3500, 0.2)
+    }
+    if (press('KeyM') && slot === 0) {
+      semi = !semi
+      heard.click(null, 3000, 0.2)
+    }
+    if (press('KeyK') && officer.lo.shield) {
+      shieldAside = !shieldAside
+      heard.click(null, 600, 0.3)
+    }
+    if (press('KeyV') && shoutCd <= 0) shout()
+    if (press('KeyB') && load <= 0 && clearing <= 0 && !aidT) {
+      if (bangs) throwBang()
+      else fieldSupplies.tell('No flashbangs   /   Find a cyan case')
+    }
+    if (fieldKit.team === 'pair')
+      for (const [key, next] of [
+        ['Digit4', 'follow'],
+        ['Digit5', 'hold'],
+        ['Digit6', 'move'],
+      ])
+        if (press(key)) {
+          order = next
+          if (next === 'move') {
+            const d = eye.getWorldDirection(V()),
+              flat = d.clone().setY(0).normalize()
+            const reach = Math.min(d.y < -0.02 ? (-p.y / d.y) * Math.hypot(d.x, d.z) : 30, 30, ray(p, flat, 30) - 1)
+            post.copy(p).addScaledVector(flat, Math.max(0, reach))
+          }
+          heard.click(null, 1500, 0.25)
+        }
+    const { body } = officer
+    if (down('KeyH') && dressings && body.untreated && load <= 0 && !going) {
+      aidT += dt
+      if (aidT >= 2.8) {
+        aidT = 0
+        if (!officer.fumbles('Fumbled the tourniquet')) {
+          const w = body.treat()
+          dressings--
+          heard.click(null, 900, 0.3)
+          fieldSupplies.tell(w.limb ? 'Tourniquet on   /   Bleeding stopped' : 'Wound packed   /   Bleeding slowed', 3)
+        }
+      }
+    } else aidT = 0
+    const y = eye.rotation.y
+    captive = squad.find(
+      (a) =>
+        a.g.visible &&
+        a.state === 'quit' &&
+        dist(p, a.p) < 2.4 &&
+        Math.abs(angle(Math.atan2(p.x - a.p.x, p.z - a.p.z) - y)) < 0.8,
+    )
+    cuffT = captive && down('KeyE') && !going ? cuffT + dt : 0
+    if (cuffT >= 1.4) {
+      restrain(captive)
+      captive = null
+      cuffT = 0
+    }
+    const blind = down('KeyN') && !run && load <= 0 && clearing <= 0 && !aidT && !sniper
+    if (blind && !peek) peekSide = pickPeek()
+    peek = clamp(peek + (blind ? dt : -dt) / 0.22, 0, 1)
+  }
+  // The camera goes down with you.
+  function dying(dt, first) {
+    if (first) {
+      gun.visible = false
+      scope.hidden = true
+      torch.intensity = 0
+      for (const k in shields) shields[k].group.visible = false
+      for (const tag of [...targets, target, messages, reticle]) tag.hidden = true
+      heard.voice('hurt', 'm', null)
+    }
+    p.y = Math.max(0.22, p.y - dt * (1.2 + 5 * officer.deadT))
+    eye.rotation.z = step(eye.rotation.z, 1.15, 4, dt)
+    eye.rotation.x = step(eye.rotation.x, 0.1, 3, dt)
+    eye.updateMatrixWorld(true)
+    for (const x of [fieldFX, fieldBangs, trails]) x.update(dt)
+    actors(dt)
+    for (const f of fallen) f.update(dt)
+    ops.hud({ health: 0, damage: 0.6, tip: '', extra: '' })
+    if (officer.deadT > 2) return end(false, 'You were killed. Stay behind cover and keep moving.')
+    draw(clock)
+  }
   return {
+    squad,
+    mates,
+    eye,
+    sees(a) {
+      const v = V(a.p.x, 1.3, a.p.z).sub(p),
+        r = v.length()
+      return ray(p, v.divideScalar(r), r) > r - 0.1
+    },
     start,
     update,
     preview,
