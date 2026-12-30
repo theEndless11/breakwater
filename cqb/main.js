@@ -486,7 +486,7 @@ class Game {
       const d = this.map.doors[m.i];
       if (!d) return;
       d.open = m.o; d.swing = m.s;
-      if (m.b) { this.burstFx(d); if (this.authority) this.startleBehind(d, m.x, m.z); }
+      if (m.x !== undefined) { this.burstFx(d); if (this.authority) this.startleBehind(d, m.x, m.z); }
       audio.doorSound({ x: d.cx + 0.5, y: 1, z: d.cy + 0.5 }, d.open);
       if (this.authority) this.emitSound({ x: d.cx + 0.5, z: d.cy + 0.5 }, 8, 'door');
     });
@@ -496,7 +496,7 @@ class Game {
       if (this.authority) this.applyYell(from, { x: m.x, z: m.z }, m.y);
       void r;
     });
-    n.on('flash', (m, from) => this.throwFlashbang(m.p, m.v, from, false));
+    n.on('flash', (m, from) => this.grenades.length < 24 && this.throwFlashbang(m.p, m.v, from, false));
     n.on('restrain', (m, from) => { if (n.isHost) this.bots[m.i]?.restrain(this, from); });
     n.on('bots', (m) => { if (!n.isHost) for (const s of m.s) this.bots[s[0]]?.applySnapshot(s); });
     n.on('bev', (m) => { if (!n.isHost && this.bots[m.i]) this.handleBotEvent(m.type, this.bots[m.i], m.by, m.info); });
@@ -962,7 +962,7 @@ class Game {
     this.burstFx(door);
     this.emitSound({ x: door.cx + 0.5, z: door.cy + 0.5 }, 13, 'door');
     if (this.authority) this.startleBehind(door, x, z);
-    if (this.net.online) this.net.send({ t: 'door', i: door.i, o: true, s: door.swing, b: 1, x, z });
+    if (this.net.online) this.net.send({ t: 'door', i: door.i, o: true, s: door.swing, x, z });
   }
   burstFx(d) {
     const p = { x: d.cx + 0.5, y: 1.05, z: d.cy + 0.5 };

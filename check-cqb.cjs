@@ -272,6 +272,22 @@ const parts = {
       assert.deepEqual(h, g)
       assert.equal(h[0], 1)
       assert.equal(h[1] > 0, mode === 'coop')
+      // Real play in both directions: every kind of message arrives, and the checks drop none of it.
+      const spy = "(()=>{const n=CQB.game.net,on=n.onData;window.got={};window.lost=[];n.onData=function(m,f){got[m.t]=1;if(!CQB.net.clean(JSON.parse(JSON.stringify(m))))lost.push(m);return on.call(this,m,f)}})()"
+      for (const t of [host, guest]) await t.run(spy)
+      for (const t of [host, guest]) await t.run(`(()=>{const g=CQB.game,L=g.local,e=L.eyePos(),def=CQB.weapons.WEAPONS.m4;L.yaw=40
+        for(const y of [0,1.6,3.1,4.7])g.fireBullet(g.localId,e,{x:-Math.sin(y),y:0,z:-Math.cos(y)},def);g.yell(g.localId,L.pos,L.yaw);g.throwFlashbang(e,{x:1,y:3,z:1},g.localId,true)
+        const b=g.bots[0],hit={zone:'arm',side:-1,face:false,facing:'side',cal:'5.56'};if(b)g.net.toHost({t:'hitBot',i:b.id,hit});g.net.sendTo([...g.remotes.keys()][0],{t:'hitMe',hit,by:g.localId})
+        if(g.net.isHost&&b){g.botSay(b,'Test',1,'surrender');g.botEvent('comply',b)}})()`)
+      // The tab behind the other draws no frames of its own, so step both games by hand.
+      for (let i = 0; i < 4; i++) for (const t of [host, guest]) { await t.run('sim.step(15)'); await delay(60) }
+      for (const t of [host, guest]) {
+        const r = JSON.parse(await t.run('JSON.stringify({got:Object.keys(got),lost,yaw:[...CQB.game.remotes.values()][0].yaw})'))
+        console.log('net traffic', JSON.stringify(r))
+        assert.deepEqual(r.lost, [])
+        for (const k of ['st', 'shot', 'yell', 'flash', 'hitMe', ...(mode === 'coop' ? (t === host ? ['hitBot'] : ['bots', 'bev', 'say']) : [])]) assert.ok(r.got.includes(k), 'No ' + k)
+        assert.ok(Number.isFinite(r.yaw))
+      }
       const door = await host.run("(()=>{const g=CQB.game,d=g.map.doors[0];d.open=false;g.burstDoor(d,d.cx+.5+(d.ns?0:2),d.cy+.5+(d.ns?2:0),g.localId);return d.i})()")
       await guest.until(`CQB.game.map.doors.find(d=>d.i===${door}).open`)
       for (const t of [host, guest]) await t.run("CQB.game.stopMission();document.querySelector('#debrief [data-act=menu]').click()")
@@ -287,7 +303,22 @@ const parts = {
     const forged = await host.run(`(()=>{const g=CQB.game,n=g.net;n.isHost=true;const before=JSON.stringify(g.roster);let heard=0;n.on('probe',()=>heard++)
       for(const t of ['roster','start','end','bots','bev','say','lobby','peer-leave','host-left'])n.onData({t,b:1,mode:'pvp',roster:[],cfg:{}},'guest');n.onData({t:'probe'},'guest')
       return{same:before===JSON.stringify(g.roster),running:g.running,heard}})()`)
-    console.log('net hostile', JSON.stringify({ dom, forged }))
+    // Broken numbers and made-up names: each is dropped before it is used or relayed, and real messages survive intact.
+    const junk = await host.run(`(()=>{const n=CQB.game.net,d=CQB.util.angDiff,relayed=[],heard=[],conns=n.conns,handlers=n.handlers
+      n.isHost=true;n.conns=new Map([['other',{send:m=>relayed.push(m.t)}]]);n.handlers=new Map()
+      const hit={zone:'arm',side:1,face:false,facing:'side',cal:'9mm'},st={t:'st',p:[1,2],y:1,pi:0,c:0,l:0,s:1,f:0,w:'m4',a:1,sh:0,su:0,sl:0}
+      const feed=m=>{n.on(m.t,()=>heard.push(m.t));n.onData({b:1,...m},'guest')}
+      for(const v of [Infinity,NaN,null,'1',{}]){feed({...st,y:v});feed({...st,p:[v,0]});feed({t:'yell',x:0,z:0,y:v,text:'a'});feed({t:'flash',p:{x:v,y:1,z:0},v:{x:0,y:0,z:0}});feed({t:'shot',o:[v,0,0],e:[0,0,0],w:'m4'})}
+      for(const h of [{...hit,zone:'constructor'},{...hit,cal:'__proto__'},{...hit,facing:'x'},{},null])for(const t of ['hitMe','hitBot'])feed({t,i:0,hit:h})
+      feed({t:'st'});feed({t:'yell',x:0,z:0,y:0,text:'a',cue:'constructor'});feed({t:'door',i:'__proto__'})
+      const dropped=heard.length+relayed.length
+      const same=[st,{t:'hitMe',hit,by:'bot'},{t:'bots',s:[[0,1,2,1,3,0,1,1.5,0]]}].every(m=>{const c=CQB.net.clean(m);return Object.keys(m).every(k=>JSON.stringify(c[k])===JSON.stringify(m[k]))})
+      feed(st);const passed=heard.length===1&&relayed.length===1
+      const badBots=CQB.net.clean({t:'bots',s:[[0,1,2,Infinity,3,0,1,1,0]]}),wrapped=Math.abs(CQB.net.clean({...st,y:1e300}).y)<=Math.PI
+      n.conns=conns;n.handlers=handlers
+      return{dropped,same,passed,badBots,wrapped,angles:[d(0,Infinity),d(0,NaN),Math.abs(d(0,1e300))<=Math.PI,Math.abs(d(3,-3)-(2*Math.PI-6))<1e-9]}})()`)
+    console.log('net hostile', JSON.stringify({ dom, forged, junk }))
+    assert.deepEqual(junk, { dropped: 0, same: true, passed: true, badBots: null, wrapped: true, angles: [0, 0, true, true] })
     assert.deepEqual(dom, { roster: 0, team: false, debrief: 0, shown: 'debrief', pwned: 0 })
     assert.deepEqual(forged, { same: true, running: false, heard: 1 })
     server.close()
