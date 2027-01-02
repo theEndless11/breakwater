@@ -1,4 +1,5 @@
 // Field operations share the renderer, briefing, clock and input, but own their scenes.
+const fieldKit = { gear: 'assaulter', team: 'alone', view: 'clear' }
 const ops = (() => {
   const layer = $('fieldLayer'),
     held = new Set(),
@@ -20,6 +21,26 @@ const ops = (() => {
       localStorage.setItem('breakwater.level', level.value)
     } catch {}
     level.blur()
+  }
+  // What you take on foot. Kept between visits, like the difficulty.
+  for (const [id, key] of [
+    ['fieldGear', 'gear'],
+    ['fieldTeam', 'team'],
+    ['fieldView', 'view'],
+  ]) {
+    const pick = $(id)
+    try {
+      const old = localStorage.getItem('breakwater.' + key)
+      if ([...pick.options].some((o) => o.value === old)) pick.value = old
+    } catch {}
+    fieldKit[key] = pick.value
+    pick.onchange = () => {
+      fieldKit[key] = pick.value
+      try {
+        localStorage.setItem('breakwater.' + key, pick.value)
+      } catch {}
+      pick.blur()
+    }
   }
   let active = null,
     mx = 0,
@@ -87,7 +108,11 @@ const ops = (() => {
     return btn
   })
   for (const btn of $('theaters').children)
-    btn.onclick = () => newBrief({ ground: 5, sea: 9, air: 0 }[btn.dataset.role])
+    btn.onclick = () =>
+      btn.dataset.role === 'cqb'
+        ? (location.href = 'cqb.html')
+        : newBrief({ ground: 5, sea: 9, air: 0 }[btn.dataset.role])
+  $('closeQuarters').onclick = () => (location.href = 'cqb.html')
   $('nextOp').onclick = () => newBrief(route[route.indexOf(mode) + 1])
   $('quitOp').onclick = () => (story.active ? story.open() : newBrief(mode))
   const instructions = {
@@ -96,7 +121,7 @@ const ops = (() => {
       ['Mouse / arrows', 'Look around'],
       ['Click / Space', 'Fire'],
       ['Right mouse', 'Aim'],
-      ['1 / 2', 'Rifle / sniper'],
+      ['1 / 2 / 3', 'Rifle / sniper / pistol'],
       ['Z / X', 'Lean left / right'],
       ['Shift', 'Sprint'],
       ['C / Ctrl', 'Crouch'],
@@ -104,7 +129,14 @@ const ops = (() => {
       ['Q', 'Scan'],
       ['Hold Tab', 'Expand route'],
       ['G / F', 'Smoke / field kit'],
-      ['E', 'Interact'],
+      ['B', 'Throw flashbang'],
+      ['V', 'Shout: surrender!'],
+      ['E', 'Interact, hold to restrain'],
+      ['Hold H', 'Tourniquet'],
+      ['J / M', 'Clear jam / fire mode'],
+      ['Hold N', 'Blind fire'],
+      ['T / K', 'Light / swing shield'],
+      ['4 / 5 / 6', 'Team: on me, hold, go'],
       ['Esc', 'Pause'],
     ],
     sea: [
@@ -129,6 +161,7 @@ const ops = (() => {
     $('fieldChapters').hidden = !field || paused
     $('quitOp').hidden = !paused
     $('levelRow').hidden = paused
+    $('kitRow').hidden = paused || !(kind === 'ground' || aboard())
     $('inspect').disabled = paused && field
     $('nextOp').hidden = state !== 'won' || route.at(-1) === mode || !!coop.role
     if (!$('nextOp').hidden)
@@ -161,7 +194,7 @@ const ops = (() => {
         (aboard()
           ? 'E operates terminals. At the helm, W/S changes speed, A/D steers and C switches cameras. Pass between lit buoys before time runs out.'
           : ground
-            ? 'Walk over cyan cases to resupply. Smoke breaks sight for 8 seconds. A field kit heals you and repairs the truck within 8 m. Both use one supply.'
+            ? 'Walk over cyan cases to resupply. One rifle round can kill you. Look away from flashbangs. Smoke breaks sight for 8 seconds. A field kit closes your wounds and repairs the truck within 8 m. Both use one supply.'
             : 'Listen for the hunters. A sonar ping can reveal you as well as the route ahead.') +
         '</p>'
       document.querySelector('.locator').innerHTML =
@@ -211,6 +244,7 @@ const ops = (() => {
     if (document.pointerLockElement) document.exitPointerLock()
     clear()
     if (gain) gain.gain.value = 0
+    CQB.audio.setVolume(0)
     $('fieldHud').hidden = true
     document.body.classList.remove('inField')
   }
@@ -229,6 +263,10 @@ const ops = (() => {
     document.body.classList.add('inField')
     state = 'play'
     startAudio()
+    if (!seaMission()) {
+      CQB.audio.initAudio()
+      CQB.audio.setVolume(muted ? 0 : 0.8)
+    }
     if (!resume) {
       elapsed = 0
       active = moduleForMode()

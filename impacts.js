@@ -6,7 +6,8 @@ const fieldFX = (() => {
     SPARK = 1,
     DUST = 2,
     CHIP = 3,
-    VAPOR = 4
+    VAPOR = 4,
+    GORE = 5
   const pool = Array.from({ length: capacity }, () => ({
     pos: new T.Vector3(),
     vel: new T.Vector3(),
@@ -83,6 +84,10 @@ const fieldFX = (() => {
           } else if (info.x < 1.5) {
             float streak = (1.-smoothstep(.0,1.,r)) * fade;
             gl_FragColor = vec4(vec3(1., .46 + .48 * fade, .28 * fade) * streak * 1.8, 0.);
+          } else if (info.x > 4.5) {
+            float ragged = r + .22 * sin(corner.x * 7. + seed * 40.) * sin(corner.y * 6. - seed * 23.);
+            float opacity = (1. - smoothstep(.25, .95, ragged)) * fade * .8;
+            gl_FragColor = vec4(vec3(.23,.016,.014) * (.6 + .7 * seed) * opacity, opacity);
           } else if (info.x < 2.5 || info.x > 3.5) {
             vec2 p = corner * 6. + seed * 53.;
             float grain = sin(p.x + cos(p.y*2.)) * sin(p.y + sin(p.x*1.6));
@@ -151,6 +156,12 @@ const fieldFX = (() => {
       emit(end, CHIP, 0.013 + random() * 0.022, 0.35 + random() * 0.32, 5, random() * 3, 1.4)
     }
   }
+  // A round going through someone: mist off the entry, more carried on the way it was going.
+  function blood(at, way, force = 1) {
+    direction.copy(way)
+    for (let i = 0; i < 4; i++) emit(at, GORE, 0.05 + 0.07 * random(), 0.3 + 0.3 * random(), 1.4, random(), force * (0.6 + 2.6 * random()))
+    for (let i = 0; i < 3; i++) emit(at, GORE, 0.02 + 0.02 * random(), 0.4 + 0.3 * random(), 2.6, 1.6 * random(), -0.7)
+  }
   function update(dt) {
     if (!batch || (!count && !batch.visible)) return
     lamp.intensity = 1.25 * (flash / 0.043) ** 2
@@ -170,6 +181,10 @@ const fieldFX = (() => {
           a.vel.y *= -0.28
           a.vel.multiplyScalar(0.64)
         }
+      } else if (a.kind === GORE) {
+        a.vel.multiplyScalar(Math.exp(-3 * dt))
+        a.vel.y -= 5 * dt
+        a.pos.addScaledVector(a.vel, dt)
       } else if (a.kind === DUST || a.kind === VAPOR) {
         a.vel.multiplyScalar(Math.exp(-2.6 * dt))
         a.vel.y += 0.45 * dt
@@ -185,5 +200,5 @@ const fieldFX = (() => {
     batch.geometry.instanceCount = count
     centers.needsUpdate = velocities.needsUpdate = properties.needsUpdate = true
   }
-  return { start, shot, update, hide }
+  return { start, shot, blood, update, hide }
 })()

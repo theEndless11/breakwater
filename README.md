@@ -32,11 +32,53 @@ For a manual rescue, press **M** to check the route, then follow the green beaco
 
 The ground map shows the objective in green, supplies in cyan and spotted contacts in orange. Walk over a cyan case for ammunition and one supply. G spends a supply to deploy smoke for eight seconds. F spends one to restore health and repair the truck if it is within 8 m.
 
-**Ground** — Move with WASD. Look with the mouse or arrow keys. Click or press Space to fire, use right mouse to aim, R to reload, Q to scan, Shift to sprint, C to crouch and E to interact. Click the game to recapture the cursor.
+**Ground** — Move with WASD. Look with the mouse or arrow keys. Click or press Space to fire, use right mouse to aim, R to reload, Q to scan, Shift to sprint, C to crouch and E to interact. A sprint takes a moment to build and lasts about 16 seconds. Fire while you’re running and you stop first, then the shot goes. Click the game to recapture the cursor.
 
 **Submarine** — W and S control thrust, A and D steer, R ascends and F dives. Hold Shift for silent running. E emits a sonar ping that can attract hunters. X deploys a decoy and Space sends a short-range pulse. Hold position close to each recorder for about two seconds.
 
 **Air** — Launch from the pad. Enter or a movement key skips the takeoff. Move during the warning countdown or press X to jam an incoming attack.
+
+## Staying alive on foot
+
+One rifle round can kill you, and one of yours can kill them. Your plates and helmet stop some rounds and leave you winded. The rest cause real wounds: a shot leg ends sprinting, a shot arm spoils your aim, and both bleed until you hold **H** for a tourniquet. Colour drains and your view narrows as you weaken. Your pulse, tremor, hearing and breathing follow the fight.
+
+Raiders throw flashbangs. Look away and you keep your sight, though your ears still ring. Look at it and you're blind, then left with an afterimage. Wounded, stunned or cornered raiders may give up when you shout. Hold E beside one to restrain him, because a few are bluffing.
+
+Choose your **kit**, a two-officer **team** and an optional **body camera** view above the Deploy button. Cyan cases also carry a flashbang and a tourniquet. A field kit closes every wound.
+
+| Key | Action |
+| --- | --- |
+| 1 / 2 / 3 | Rifle, sniper rifle, pistol |
+| B, V | Throw a flashbang, shout for surrender |
+| E (hold), H (hold) | Restrain, tourniquet |
+| J, M | Clear a jam, switch between automatic and single shots |
+| N (hold) | Blind fire around or over cover. Z or X picks the side |
+| T, K | Weapon light, swing the shield aside |
+| 4 / 5 / 6 | Team: on me, hold, go there |
+
+## Close quarters
+
+Choose **Close quarters** at the bottom of the main menu, or open `cqb.html`. It works by double-clicking, with no server.
+
+- **Dynamic run** — Sprint, plant, shoot, clear the room and sprint on, against the clock. Each room is timed. The clock stops when every room is clear and nobody armed is left. Hitting anyone who isn’t a threat adds 5 seconds and losing an officer adds 10. Your best time for each location is saved in the browser.
+- **Solo mission** and **Raid with a team** — Rescue hostages and arrest or stop the suspects. *Dynamic* pace uses the same fast movement. *Deliberate* is slower, and sprinting gives you away.
+- **Live-fire range**, **Good Boy** (a four-level campaign with hand-worked legs and reloads), **co-op** and **PvP**. Online play uses a five-letter room code and needs an internet connection.
+
+There are five locations: Harbour Kill House, Kestrel below decks, 1100 Alder Rd., Marlow Street House and Riverside Apartments 12C.
+
+| Key | Action |
+| --- | --- |
+| WASD, Shift | Move, sprint. Run into a closed door to burst it open |
+| Mouse | Fire (left), aim (right). Either one ends a sprint |
+| Q / E, C | Lean, crouch |
+| R, J, B | Reload, clear a jam, change fire mode |
+| 1 / 2 | Rifle, pistol |
+| F, V | Open a door or hold to restrain, shout commands |
+| G, T | Flashbang, weapon light |
+| Z, H | Hold to blind fire, hold for a tourniquet |
+| 3 / 4 / 5 / 6 | Team: on me, hold, move there, clear the building |
+
+The training manual in the menu covers the tactics, wounds, shields and stress effects.
 
 ## Two pilots
 
@@ -72,5 +114,9 @@ P marks the locked contact or a point ahead for your partner. M toggles the disp
 ## Tests
 
 Run `node check.cjs` for solo mission and viewer checks, and `node check.cjs --coop` for a two-window test with a temporary loopback server. The checks use Chrome in an isolated temporary profile and print screenshot paths. Set CHROME_PATH if Chrome is installed elsewhere.
+
+`node check.cjs --field` checks wounds, flashbangs, surrender and kit in the campaign.
+
+`node check-cqb.cjs` plays the close-quarters modes with an autopilot. Add `run`, `move`, `mission`, `range`, `goodboy`, `net` or `campaign` to run one part; they’re independent, so several can run at once.
 
 Three.js and Barlow Condensed are bundled with their license files.

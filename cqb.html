@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BREAKWATER: Close Quarters · Voices by elevenlabs.io</title>
+<meta name="description" content="Breakwater close quarters: sprint, plant, shoot, clear the room and move. Timed runs, missions, co-op and PvP.">
+<link rel="stylesheet" href="cqb/style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="compass"></div>
+  <div id="area"></div>
+  <div id="camtag"><div><i></i><span id="cam-time"></span></div><span id="cam-id"></span></div>
+  <div id="timer"></div>
+  <div id="crosshair"></div>
+  <div id="toasts"></div>
+  <div id="coach"></div>
+  <div id="prompt"></div>
+  <div id="progress"><i></i></div>
+  <div id="status">
+    <svg id="bodymap" viewBox="0 0 40 74" aria-hidden="true">
+      <circle id="bp-head" cx="20" cy="7" r="5.5"/>
+      <rect id="bp-thorax" x="12" y="14" width="16" height="14" rx="3"/>
+      <rect id="bp-abdomen" x="13" y="29" width="14" height="9" rx="2"/>
+      <rect id="bp-armL" x="5" y="15" width="6" height="22" rx="3"/>
+      <rect id="bp-armR" x="29" y="15" width="6" height="22" rx="3"/>
+      <rect id="bp-legL" x="13" y="39" width="6.5" height="32" rx="3"/>
+      <rect id="bp-legR" x="20.5" y="39" width="6.5" height="32" rx="3"/>
+    </svg>
+    <div class="s-col">
+      <div class="s-row"><div id="s-cond">OK</div><div id="s-hr"></div></div>
+      <div id="s-bleed"></div>
+      <div id="s-gear"></div>
+      <div id="s-breath"><i id="s-wind"></i></div>
+      <div id="s-stance">STANDING</div>
+      <div id="s-light">LIGHT OFF</div>
+    </div>
+  </div>
+  <div id="weapon">
+    <div><span id="w-name">M4A1</span> <span id="w-mode">SEMI</span></div>
+    <div id="w-mag">FULL</div>
+    <div class="row"><div id="w-spare"></div><div id="w-bang"></div></div>
+  </div>
+  <div id="splits"></div>
+  <div id="team" class="hidden"></div>
+  <div id="spectate"></div>
+  <div id="objectives"></div>
+  <div id="damage"></div>
+  <div id="flashfx"></div>
+</div>
+
+<!-- Main menu -->
+<div class="screen on" id="menu">
+  <div class="menu-wrap">
+    <div class="brand">
+      <a class="home" href="index.html"><svg viewBox="0 0 72 44" fill="currentColor"><path d="M0 5h27l-4 6H6zm10 10h11l-4 6h-1zM72 5H45l4 6h17zM62 15H51l4 6h1zM36 0l19 29-19 13-19-13zm0 12L26 28l10 7 10-7zM36 20l5 8-5 3-5-3z" fill-rule="evenodd"/></svg>Back to Breakwater</a>
+      <h1>CLOSE QUARTERS</h1>
+      <p>Sprint the hall, take the door, plant, shoot, clear the room and go again. Run it against the clock, or work a building room by room.</p>
+    </div>
+    <div class="menu-col">
+      <label class="field">Callsign <input id="name" maxlength="14" placeholder="Operator"></label>
+      <button class="big primary" data-act="run">Dynamic run <small>Against the clock with your team. Every room is timed</small></button>
+      <button class="big" data-act="solo">Solo mission <small>You against barricaded suspects</small></button>
+      <button class="big" data-act="team">Raid with a team <small>Up to three AI officers stack up with you and take your orders</small></button>
+      <button class="big" data-act="range">Live-fire range <small>Paper, steel, plate rack, moving target and a shot timer</small></button>
+      <button class="big" data-act="host-coop">Host co-op <small>Friends stack up together vs AI</small></button>
+      <button class="big" data-act="host-pvp">Host PvP <small>Breach &amp; defend, friends against friends</small></button>
+      <button class="big gb" data-act="goodboy">Good Boy <small>Four-level revenge campaign. You move each leg and work every reload by hand</small></button>
+      <div class="join">
+        <input id="join-code" maxlength="5" placeholder="CODE">
+        <button data-act="join">Join game</button>
+      </div>
+      <div class="row-btns">
+        <button data-act="manual">Training manual</button>
+        <button data-act="settings">Settings</button>
+      </div>
+      <p class="err" id="menu-err"></p>
+    </div>
+  </div>
+</div>
+
+<!-- Briefing (solo) / Lobby (multiplayer) -->
+<div class="screen" id="lobby">
+  <div class="lobby-wrap">
+    <div class="lobby-left">
+      <div class="kicker" id="lobby-kicker">MISSION BRIEFING</div>
+      <h2 id="lobby-title">Barricaded suspects: 1100 Alder Rd.</h2>
+      <p id="lobby-text"></p>
+      <canvas id="blueprint" width="920" height="560"></canvas>
+    </div>
+    <div class="lobby-right">
+      <div id="lobby-code"></div>
+      <div id="roster"></div>
+      <label class="field" id="map-field">Location
+        <select id="map-pick"><option value="killhouse">Harbour Kill House</option><option value="kestrel">Kestrel, Below Decks</option><option value="alder">1100 Alder Rd.</option><option value="house">Marlow Street House</option><option value="apartment">Riverside Apartments 12C</option></select>
+      </label>
+      <label class="field" id="pace-field">Pace
+        <select id="pace"><option value="dynamic">Dynamic: speed and surprise</option><option value="deliberate">Deliberate: slow and quiet</option></select>
+      </label>
+      <label class="field inline" id="dark-field"><input type="checkbox" id="map-dark"> Cut the power first</label>
+      <label class="field" id="unit-field">Unit
+        <select id="unit"><option value="swat">SWAT</option><option value="fsb">FSB special forces (Russian)</option></select>
+      </label>
+      <label class="field" id="mates-field">Your team
+        <select id="mates"><option value="0">Just me</option><option value="1">1 AI officer</option><option value="2">2 AI officers</option><option value="3">3 AI officers</option></select>
+      </label>
+      <label class="field" id="diff-field">Difficulty
+        <select id="difficulty"><option value="recruit">Recruit</option><option value="officer" selected>Officer</option><option value="elite">Elite</option></select>
+      </label>
+      <div class="kicker kit-k">LOADOUT</div>
+      <div id="kit"></div>
+      <button id="team-switch" class="hidden">Switch team</button>
+      <button class="big primary" id="start-btn">Begin mission</button>
+      <p class="muted" id="lobby-wait"></p>
+      <button data-act="leave">Back</button>
+      <div class="keys">
+        <div><kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint, straight through closed doors</div>
+        <div><kbd>Q</kbd>/<kbd>E</kbd> lean · <kbd>C</kbd> crouch</div>
+        <div><kbd>RMB</kbd> aim · <kbd>LMB</kbd> fire · <kbd>B</kbd> fire mode</div>
+        <div><kbd>R</kbd> reload (keeps partial mag) · <kbd>1</kbd>/<kbd>2</kbd> M4 / Glock</div>
+        <div><kbd>F</kbd> door · hold <kbd>F</kbd> restrain · <kbd>V</kbd> shout commands</div>
+        <div><kbd>G</kbd> flashbang · <kbd>T</kbd> weapon light · <kbd>Tab</kbd> objectives</div>
+        <div>team: <kbd>3</kbd> on me · <kbd>4</kbd> hold · <kbd>5</kbd> move where you look · <kbd>6</kbd> clear the building</div>
+        <div>hold <kbd>Z</kbd> blind fire round cover (<kbd>Q</kbd>/<kbd>E</kbd> pick the side) · hold <kbd>H</kbd> tourniquet</div>
+        <div><kbd>J</kbd> tap, rack (clear a stoppage) · shield: <kbd>X</kbd> swing aside · <kbd>L</kbd> shield light / strobe</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="screen" id="manual">
+  <div class="doc">
+    <button class="close" data-act="back">← Back</button>
+    <div class="kicker">TRAINING MANUAL</div>
+    <h2>Room clearing fundamentals</h2>
+    <p class="muted">These are the same concepts police tactical teams drill, and they carry straight over to airsoft CQB. The game measures most of them and grades you in the debrief.</p>
+    <div class="cards">
+      <article><h3>Sprint, plant, shoot</h3><p>Dynamic entry trades quiet for speed. Sprint between rooms, and run straight into a closed door to burst it. Pull the trigger or aim and you plant: the gun takes about a fifth of a second to come level, and the shot goes the moment it does. Anyone who can see the door flinches and is slow to fire back. You have about fifteen seconds of flat-out running before your legs go, and heavy breathing spoils your aim, so walk a few steps when you can.</p></article>
+      <article><h3>The fatal funnel</h3><p>A doorway is where every gun in the room is already pointed. Never stop in it. Decide before you get there, then move through in one motion and get your back to a wall. The debrief times how long you spend in each doorway: aim for under a second.</p></article>
+      <article><h3>Slicing the pie</h3><p>Before you enter, clear as much of the room as you can from outside. Stand back from the door and move in an arc, showing one thin slice of the room at a time, muzzle leading. Lean (Q/E) so only your eye and muzzle are exposed. Distance from the door is your friend: the further back you are, the smaller the slice they can see you through. Bots spot you more slowly when less of you is visible.</p></article>
+      <article><h3>Center-fed vs corner-fed</h3><p><b>Center-fed:</b> the door is mid-wall, so there are two blind corners, one either side. You'll have to commit to one. <b>Corner-fed:</b> the door is next to a wall, so there's one deep corner, and it's the danger. Slice the open side from outside, then enter along the wall toward the deep corner. Look at where a door sits in the wall before you go in. The blueprint marks each room.</p></article>
+      <article><h3>Button-hook & criss-cross</h3><p>Two ways for a pair to enter. <b>Criss-cross:</b> the two of you start on opposite sides of the door and cross each other going in. <b>Button-hook:</b> you start on one side and hook around the door frame back toward your own side. Either way the first in takes the direction the room forces, and number two goes the opposite way. Both of you clear your own corner, then work along the walls to your point of domination.</p></article>
+      <article><h3>Points of domination</h3><p>Once you're inside, get out of the doorway and along the wall to a spot where you can see the whole room and your partner isn't in your line of fire. Don't stop in the middle of the room. Stay one to two meters off the wall so you don't drag your shoulder along it.</p></article>
+      <article><h3>Muzzle discipline</h3><p>Friendly fire is on. Never sweep a teammate. In a stack, the muzzles cover different sectors: the front of the stack covers the door, the back covers the rear. Call your sector out loud.</p></article>
+      <article><h3>Light discipline</h3><p>Some rooms are dark. Your weapon light (T) blinds and reveals, but it also tells everyone where you are. Bots in a dark room can barely see you with the light off, and they see you instantly with it on. Use it in bursts.</p></article>
+      <article><h3>Noise</h3><p>Suspects hear you. Sprinting carries about 9 m, walking 4 m, crouch-walking almost nothing. Doors, gunshots and shouting carry further. A suspect who hears you will turn to face the door you're coming through. At a dynamic pace you accept that and get there before they're ready.</p></article>
+      <article><h3>Flashbangs</h3><p>Open the door, throw (G) deep into the room, look away, and enter right after the bang. Anyone facing it is stunned for several seconds: they can't see, can't aim, and are far more likely to surrender. Don't throw one into a room that leaves you standing in the doorway waiting.</p></article>
+      <article><h3>Verbal commands & arrest</h3><p>Shout (V) before you shoot. Many suspects will give up, especially when they're stunned, wounded, outnumbered, or have a muzzle on them. Shooting a surrendered or unarmed person counts as unauthorized force. Restrain (hold F) everyone who complies, civilians included. Some suspects fake surrender and re-arm if nobody keeps eyes on them.</p></article>
+      <article><h3>Wounds &amp; armour</h3><p>Rounds kill. Anything that gets through to the head is fatal, and a rifle round through an unarmoured chest nearly always is. A plate carrier stops pistol and buckshot over the chest and back, and usually stops a rifle round; soft panels cover the sides and stomach against handguns only. A helmet doesn't cover your face. A leg hit stops you running, both legs put you on the floor, an arm hit ruins your aim. Wounds bleed: your vision goes grey and then dark. Hold H to put on a tourniquet (stops a limb bleed) or pack a torso wound (slows it). The suspects play by exactly the same rules.</p></article>
+      <article><h3>Ballistic shield</h3><p>The Vant-VM is rated against rifles; the light shield stops handguns and buckshot only. Carry it with the pistol, or one-handed with the rifle past its edge (harder to control). You see through the viewport; standing, your shins are exposed below it and suspects will aim there. Crouch behind it and almost nothing gets through from the front. X swings it aside onto your arm for a clear view (it then covers your left flank only). L works the shield-mounted light the way Russian assault teams use it: steady, or strobing to wreck a suspect's aim, though either one shows them exactly where you are.</p></article>
+      <article><h3>Blind fire</h3><p>Stand behind the wall and hold Z: your head stays where it is and the gun goes out past the edge of your cover, to whichever side opens up (hold Q or E to choose). Crouched behind something low, it goes up and over. You can't see what you hit and the spread is huge, but suspects who hear rounds cracking past them flinch, get down and shoot worse. Use it to cover a teammate's move, never near friendlies or civilians.</p></article>
+      <article><h3>Under fire</h3><p>Officers in real shootings report hearing gunfire as muffled or not at all (over 80%), tunnel vision (about half), and time slowing down. The game ties these to your heart rate (top left): past about 115 bpm reloads get clumsy, past 145 your hands shake, past 175 the edges of your vision close in and sound goes dull and distant. Unprotected gunfire indoors dulls your hearing and leaves a ringing that lasts minutes; electronic ear pro prevents that and lifts quiet sounds like footsteps. Being hit rarely hurts at first. Losing blood greys your vision out, then narrows it, then dims it.</p></article>
+      <article><h3>Flashbangs, from the other side</h3><p>Look away. A flash in your field of view whites you out, and the bleached retina keeps a ghost of that moment and a dark blot where the flash was for several seconds, longer in a dark room. The bang deafens you whichever way you face, rings for ten seconds or more, and upsets your inner ear, so you drift and can't walk straight. Ear pro takes most of the sound but nothing protects your balance up close.</p></article>
+      <article><h3>Stoppages &amp; fumbles</h3><p>Guns jam: rarely when you're calm, far more with your pulse past 150, an arm wound, a one-handed pistol behind a shield, or an extended magazine. When the trigger just clicks, press J to tap the magazine home and rack the action, about two seconds. A reload clears it too. On the edge your fine motor skills go: you'll fumble magazines onto the floor, miss the light switch, short a throw, drop a tourniquet half done. Slow your breathing before you need your hands.</p></article>
+      <article><h3>Reloads</h3><p>Reloads track real magazines. Pressing R with rounds left is a tactical reload: the partial mag goes back in your pouch. An empty reload takes longer because you have to send the bolt or slide forward. You can't count rounds in a firefight, so the HUD only shows how heavy the mag feels. If you're out, switch to your pistol (2). It's faster than a reload.</p></article>
+      <article><h3>Communication</h3><p>With friends, call it: <i>"Stacked." "Door's closed, left hinge." "Flash out." "Going." "Clear left." "Room clear."</i> Use the compass bearing for contacts: <i>"Contact, two-seven-zero, kitchen door."</i></p></article>
+    </div>
+  </div>
+</div>
+
+<div class="screen" id="settings">
+  <div class="doc narrow">
+    <button class="close" data-act="back">← Back</button>
+    <div class="kicker">SETTINGS</div>
+    <h2>Settings</h2>
+    <label class="field">Mouse sensitivity <input type="range" id="set-sens" min="0.2" max="3" step="0.05"><output id="o-sens"></output></label>
+    <label class="field">Field of view <input type="range" id="set-fov" min="60" max="100" step="1"><output id="o-fov"></output></label>
+    <label class="field">Volume <input type="range" id="set-vol" min="0" max="1" step="0.05"><output id="o-vol"></output></label>
+    <label class="check"><input type="checkbox" id="set-coach"> Training aids (instructor tips during missions)</label>
+    <label class="check"><input type="checkbox" id="set-ammo"> Show exact round count (unrealistic)</label>
+    <label class="check"><input type="checkbox" id="set-cross"> Hip-fire dot</label>
+    <label class="field">Graphics quality <select id="set-quality"><option value="high">High: anti-aliasing, bloom, lens</option><option value="medium">Medium: bloom, lens</option><option value="low">Low: no post-processing</option></select></label>
+    <label class="check"><input type="checkbox" id="set-lens"> Body-cam lens (fisheye, grain, motion blur)</label>
+  </div>
+</div>
+
+<div class="screen" id="pause">
+  <div class="doc narrow center">
+    <div class="kicker">PAUSED</div>
+    <h2 id="pause-title">Mission paused</h2>
+    <p class="muted" id="pause-note"></p>
+    <button class="big primary" data-act="resume">Resume</button>
+    <button data-act="settings">Settings</button>
+    <button data-act="manual">Training manual</button>
+    <button data-act="abort">Abort mission</button>
+  </div>
+</div>
+
+<div class="screen" id="clicktoplay">
+  <div class="doc narrow center">
+    <div class="kicker">MISSION STARTING</div>
+    <h2>Click to take control</h2>
+    <button class="big primary" data-act="resume">Ready</button>
+  </div>
+</div>
+
+<!-- Good Boy campaign: level cards, death and ending -->
+<div class="screen gbscreen" id="gbcard">
+  <div class="doc">
+    <div id="gb-body"></div>
+    <div class="row-btns">
+      <button class="big primary" id="gb-go">Go</button>
+      <button id="gb-alt">Main menu</button>
+    </div>
+  </div>
+</div>
+
+<div class="screen" id="debrief">
+  <div class="doc">
+    <div class="kicker">AFTER-ACTION REVIEW</div>
+    <div id="debrief-body"></div>
+    <div class="row-btns">
+      <button class="big primary" id="db-again">Run it again</button>
+      <button data-act="menu">Main menu</button>
+    </div>
+  </div>
+</div>
+
+<script src="three.min.js"></script>
+<script src="world.js"></script>
+<script src="aircraft.js"></script>
+<script src="infantry.js"></script>
+<script src="hands.js"></script>
+<script src="cqb/start.js"></script>
+<script src="cqb/peerjs.min.js"></script>
+<script src="cqb/textures.js"></script>
+<script src="cqb/voices.js"></script>
+<script src="cqb/util.js"></script>
+<script src="cqb/weapons.js"></script>
+<script src="cqb/actions.js"></script>
+<script src="cqb/wounds.js"></script>
+<script src="cqb/hitbox.js"></script>
+<script src="cqb/net.js"></script>
+<script src="cqb/audio.js"></script>
+<script src="cqb/goodboy.js"></script>
+<script src="cqb/places.js"></script>
+<script src="cqb/props.js"></script>
+<script src="cqb/map.js"></script>
+<script src="cqb/models.js"></script>
+<script src="cqb/sidearm.js"></script>
+<script src="cqb/people.js"></script>
+<script src="cqb/bots.js"></script>
+<script src="cqb/team.js"></script>
+<script src="cqb/range.js"></script>
+<script src="cqb/condition.js"></script>
+<script src="cqb/player.js"></script>
+<script src="cqb/ui.js"></script>
+<script src="cqb/post.js"></script>
+<script src="cqb/main.js"></script>
+</body>
+</html>

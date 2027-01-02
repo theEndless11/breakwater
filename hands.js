@@ -1,10 +1,5 @@
-// First-person mesh in camera space, forward along -Z. Keep the support arm
-// and magazine independent so they can move without rebuilding the geometry.
-function createViewmodel(eye, scoped = false) {
-  const gun = group(eye),
-    frame = group(gun),
-    support = group(gun),
-    mag = group(gun)
+// Gloves, sleeves and gun parts shared by every first-person weapon.
+const handKit = (() => {
   const carbon = 0x242a30,
     steel = 0x505761,
     edge = 0x787c7c,
@@ -125,6 +120,45 @@ function createViewmodel(eye, scoped = false) {
       0.87,
     )
   }
+  // Weld an assembly into one draw and give it a fine woven grain.
+  function finish(assembly) {
+    bakeVehicle(assembly)
+    assembly.traverse((o) => {
+      if (!o.isMesh || !o.geometry.attributes.color) return
+      o.material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.73, metalness: 0.07 })
+      o.material.onBeforeCompile = (shader) => {
+        shader.vertexShader =
+          'varying vec3 surface;\n' +
+          shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\nsurface=position;',
+          )
+        shader.fragmentShader =
+          'varying vec3 surface;\n' +
+          shader.fragmentShader.replace(
+            '#include <color_fragment>',
+            `
+          #include <color_fragment>
+          vec3 n=fract(floor(surface*680.)*vec3(.1031,.1030,.0973));
+          n+=dot(n,n.yzx+33.33);
+          float weave=fract((n.x+n.y)*n.z);
+          diffuseColor.rgb*=.90+.2*weave;
+        `,
+          )
+      }
+    })
+  }
+  return { carbon, steel, edge, dark, web, hide, thread, loft, casing, digit, cuff, finish }
+})()
+
+// First-person mesh in camera space, forward along -Z. Keep the support arm
+// and magazine independent so they can move without rebuilding the geometry.
+function createViewmodel(eye, scoped = false, look = eye) {
+  const gun = group(eye),
+    frame = group(gun),
+    support = group(gun),
+    mag = group(gun)
+  const { carbon, steel, edge, dark, web, hide, thread, loft, casing, digit, cuff, finish } = handKit
   const left = V(-0.105, -0.055, -0.161),
     elbow = V(-0.47, -0.31, 0.175)
   cuff(support, elbow, left)
@@ -332,33 +366,7 @@ function createViewmodel(eye, scoped = false) {
   if (scoped) sight.removeFromParent()
   const muzzle = group(gun, 0, 0.005, -0.705)
   // Weld individual parts once, with separate moving groups for reloads.
-  for (const assembly of [frame, support, mag]) {
-    bakeVehicle(assembly)
-    assembly.traverse((o) => {
-      if (!o.isMesh || !o.geometry.attributes.color) return
-      o.material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.73, metalness: 0.07 })
-      o.material.onBeforeCompile = (shader) => {
-        shader.vertexShader =
-          'varying vec3 surface;\n' +
-          shader.vertexShader.replace(
-            '#include <begin_vertex>',
-            '#include <begin_vertex>\nsurface=position;',
-          )
-        shader.fragmentShader =
-          'varying vec3 surface;\n' +
-          shader.fragmentShader.replace(
-            '#include <color_fragment>',
-            `
-          #include <color_fragment>
-          vec3 n=fract(floor(surface*680.)*vec3(.1031,.1030,.0973));
-          n+=dot(n,n.yzx+33.33);
-          float weave=fract((n.x+n.y)*n.z);
-          diffuseColor.rgb*=.90+.2*weave;
-        `,
-          )
-      }
-    })
-  }
+  for (const assembly of [frame, support, mag]) finish(assembly)
   const lens = mesh(
     gun,
     new T.ShapeGeometry(hole),
@@ -449,8 +457,8 @@ function createViewmodel(eye, scoped = false) {
     gun.rotation.z += 0.006 * side
   }
   function animate(dt, aim, load, recoil, run, moving = true) {
-    const yaw = eye.rotation.y,
-      pitch = eye.rotation.x
+    const yaw = look.rotation.y,
+      pitch = look.rotation.x
     const dx = time ? previousYaw - yaw : 0,
       dy = time ? previousPitch - pitch : 0
     previousYaw = yaw
@@ -511,5 +519,5 @@ function createViewmodel(eye, scoped = false) {
     dot.visible = aimWeight > 0.68 && load <= 0
     lens.material.opacity = 0.065 - 0.042 * aim
   }
-  return { gun, muzzle, animate, kick }
+  return { gun, muzzle, frame, mag, support, dot, animate, kick }
 }
